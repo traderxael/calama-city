@@ -10,6 +10,11 @@ import { HUDController } from './ui/HUD.js';
 import { AudioSystem } from './audio/AudioSystem.js';
 import { loadGameState, saveGameState, clearGameState } from './core/SaveSystem.js';
 import { MissionSystem } from './core/MissionSystem.js';
+import { GameClock } from './core/GameClock.js';
+import { EarthquakeSystem } from './core/EarthquakeSystem.js';
+import { CALAMA_NEWS_ITEMS, pickNpcLine } from './core/CalamaNews.js';
+import { EXPANDED_LANDMARKS } from './world/MiningRegion.js';
+import { createAtmosphereFX } from './world/AtmosphereFX.js';
 
 const TIME_PRESETS = [
   {
@@ -68,8 +73,10 @@ async function initCalamaCity() {
     const resp = await fetch('./data/calama_map.json');
     if (!resp.ok) throw new Error(`HTTP ${resp.status} al cargar calama_map.json`);
     const mapData = await resp.json();
+    // Agregar hitos mineros/energía/historia a la lista de búsqueda, GPS y misiones
+    mapData.landmarks = [...(mapData.landmarks || []), ...EXPANDED_LANDMARKS];
 
-    if (loadingStatusEl) loadingStatusEl.textContent = 'Construyendo edificios, red vial e hitos 3D...';
+    if (loadingStatusEl) loadingStatusEl.textContent = 'Construyendo Calama, minas, parque eólico e hitos 3D...';
     const canvas = document.getElementById('game-canvas');
     const renderer = new THREE.WebGLRenderer({
       canvas,
@@ -83,46 +90,66 @@ async function initCalamaCity() {
     renderer.toneMappingExposure = 1.04;
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 5500);
+    scene.fog = new THREE.Fog(0xd9cbb5, 620, 4600);
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.2, 7800);
 
     const hemiLight = new THREE.HemisphereLight(0x9fd0ff, 0xc2a882, 0.78);
     const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.25);
     scene.add(hemiLight, sunLight);
+
+    const atmo = createAtmosphereFX(THREE);
+    scene.add(atmo.group);
 
     const gltfLoader = new GLTFLoader();
     const world = buildWorld(THREE, mapData, {
       chunkSize: 950,
       doc: document,
       gltfLoader,
+      includeMiningRegion: true,
     });
     scene.add(world.root);
 
     const saved = loadGameState();
 
-    // Iluminación inicial del desierto de Atacama
+    // Reloj dinámico + sismo automático cada mes del juego
+    let hudRef = null;
+    let currentNewsIdx = 0;
+    let newsTimer = 9;
+    let lastShiftAnnounced = false;
+    const earthquakes = new EarthquakeSystem({
+      history: saved?.quakeHistory || [],
+      onQuakeStart: (ev) => {
+        audio.unlock();
+        audio.playQuakeAlert();
+        hudRef?.setNewsHeadline('URGENTE · SISMO', `Sismo M ${ev.magnitude.toFixed(1)} (${ev.epicenter}) — ${ev.tsunami}`);
+        hudRef?.showToast(`¡Sismo mensual M ${ev.magnitude.toFixed(1)} en Calama!`, 4200);
+        newsTimer = 16;
+      },
+      onQuakeEnd: (ev) => {
+        hudRef?.showToast(`Sismo finalizado (M ${ev.magnitude.toFixed(1)}). Revisa Radio El Loa.`, 3200);
+      },
+    });
+    const clock = new GameClock({
+      hour: saved?.clock?.hour ?? 10.5,
+      day: saved?.clock?.day ?? 1,
+      month: saved?.clock?.month ?? 1,
+      onNewMonth: (newMonth) => {
+        earthquakes.trigger(newMonth, 1);
+      },
+    });
+
+    // Compatibilidad con applyTimePreset (ahora adelanta el reloj +4h)
     let timeIdx = 0;
     let currentQuality = saved?.quality || 'medium';
     const applyTimePreset = (idx) => {
       timeIdx = ((idx % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
-      const p = TIME_PRESETS[timeIdx];
-      scene.background = new THREE.Color(p.sky);
-      scene.fog = new THREE.Fog(p.fog, p.fogNear, p.fogFar);
-      hemiLight.color.setHex(p.hemiSky);
-      hemiLight.groundColor.setHex(p.hemiGround);
-      hemiLight.intensity = p.hemiInt;
-      sunLight.color.setHex(p.sunColor);
-      sunLight.intensity = p.sunInt;
-      sunLight.position.set(p.sunPos[0], p.sunPos[1], p.sunPos[2]);
-      if (world.propsCtrl?.lampHeadMat) {
-        world.propsCtrl.lampHeadMat.color.setHex(p.lampHex);
-      }
-      const timeBtn = document.getElementById('btn-time');
-      if (timeBtn) timeBtn.textContent = `Luz: ${p.label}`;
-      return p.label;
+      if (idx === 0) clock.hour = 10.5;
+      else if (idx === 1) clock.hour = 18.2;
+      else clock.hour = 22.0;
+      return clock.getPeriodLabel();
     };
-    applyTimePreset(saved?.timeIdx ?? 0);
 
-    // Audio procedural (Web Audio API) y progreso de hitos reales
+    // Audio procedural (Web Audio API) y progreso de hitos reales + contratos
     const audio = new AudioSystem({
       muted: saved?.audio?.muted ?? false,
       volume: saved?.audio?.volume ?? 0.6,
@@ -130,6 +157,9 @@ async function initCalamaCity() {
     const missions = new MissionSystem(mapData.landmarks || [], {
       discoverRadius: 60,
       initialDiscovered: saved?.discoveredLandmarks || [],
+      cash: saved?.cash ?? 50000,
+      completedContracts: saved?.completedContracts ?? 0,
+      activeContractIdx: saved?.activeContractIdx ?? 0,
     });
 
     // Posición inicial en el borde oriental de Plaza 23 de Marzo (o restaurada de localStorage)
@@ -187,14 +217,14 @@ async function initCalamaCity() {
       currentQuality = level;
       if (level === 'low') {
         renderer.setPixelRatio(1.0);
-        camera.far = 2600;
+        camera.far = 7200;
         traffic.group.visible = true;
       } else if (level === 'high') {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
-        camera.far = 6000;
+        camera.far = 8200;
       } else {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-        camera.far = 4800;
+        camera.far = 7800;
       }
       camera.updateProjectionMatrix();
       const qSel = document.getElementById('select-quality');
@@ -241,11 +271,47 @@ async function initCalamaCity() {
         audio: { muted: audio.muted, volume: audio.volume },
         gpsDestination: gpsCtrl.destination,
         discoveredLandmarks: missions.getDiscoveredList(),
+        cash: missions.cash,
+        completedContracts: missions.completedContracts,
+        activeContractIdx: missions.activeContractIdx,
+        clock: clock.serialize(),
+        quakeHistory: earthquakes.history,
       });
     };
 
+    const routeActiveContract = () => {
+      const c = missions.activeContract;
+      const focus = getActiveFocus();
+      if (!c) return;
+      gpsCtrl.setDestination(c.x, c.z, c.targetName, focus.x, focus.z);
+      atmo.setWaypoint(c.x, c.z, 0xf5c242);
+      hudRef?.showToast(`GPS contrato → ${c.targetName}`, 2600);
+    };
+
     const hud = new HUDController(document, mapData, gpsCtrl, {
-      onCycleTime: () => applyTimePreset(timeIdx + 1),
+      onCycleTime: () => {
+        clock.advanceHours(4);
+        hud.setClockUI(clock);
+        return clock.getPeriodLabel();
+      },
+      onSetClockSpeed: (spd) => {
+        clock.setSpeed(spd);
+        hud.showToast(`Velocidad reloj: ${spd}×`, 1600);
+      },
+      onJumpMonth: () => {
+        clock.advanceToNextMonth();
+        hud.setClockUI(clock);
+      },
+      onTriggerQuake: () => {
+        earthquakes.trigger(clock.month, clock.day);
+      },
+      onRouteContract: () => routeActiveContract(),
+      onNextContract: () => {
+        const c = missions.cycleContract();
+        hud.setCashAndContractUI(missions.cash, c);
+        atmo.setWaypoint(c.x, c.z, 0xf5c242);
+        hud.showToast(`Nuevo contrato: ${c.title}`, 2800);
+      },
       onCycleCamera: () => camCtrl.cyclePreset(),
       onChangeQuality: (q) => applyQuality(q),
       onToggleMute: () => {
@@ -264,19 +330,30 @@ async function initCalamaCity() {
       onResetSave: () => {
         clearGameState();
         missions.reset();
+        clock.hour = 10.5;
+        clock.day = 1;
+        clock.month = 1;
         gpsCtrl.clearDestination();
         hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+        hud.setCashAndContractUI(missions.cash, missions.activeContract);
+        hud.setClockUI(clock);
         const resetPos = world.colliderGrid.resolveCircle(21.5, 9.5, 0.8);
         if (player.inVehicle) player.exitVehicle(world.colliderGrid);
         player.teleportTo(resetPos.x, resetPos.z, world.colliderGrid);
         player.yaw = 1.25;
         player._syncTransform();
         camCtrl.yaw = 1.25;
+        atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
       },
       getPlayerState: () => getActiveFocus(),
+      getVehicles: () => traffic.vehicles,
+      getContractTarget: () => missions.activeContract,
       onTeleport: (tx, tz) => {
-        // Ubicar en un punto despejado frente al hito y orientar jugador + cámara directo hacia (tx, tz)
-        const safe = world.colliderGrid.resolveCircle(tx + 4, tz + 38, 2.0);
+        // Si es uno de los hitos expandidos (mina/parque eólico/obelisco), usar su mirador/acceso seguro
+        const expLm = EXPANDED_LANDMARKS.find((l) => Math.hypot(l.cx - tx, l.cz - tz) < 5);
+        const safe = expLm
+          ? world.colliderGrid.resolveCircle(expLm.spawnX, expLm.spawnZ, 2.0)
+          : world.colliderGrid.resolveCircle(tx + 4, tz + 38, 2.0);
         player.teleportTo(safe.x, safe.z, world.colliderGrid);
         const lookYaw = Math.atan2(-(tx - safe.x), -(tz - safe.z));
         if (player.inVehicle) {
@@ -289,8 +366,13 @@ async function initCalamaCity() {
         camCtrl.yaw = lookYaw;
       },
     });
+    hudRef = hud;
     hud.setAudioUI(audio.muted, audio.volume);
     hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+    hud.setCashAndContractUI(missions.cash, missions.activeContract);
+    hud.setClockUI(clock);
+    hud.setNewsHeadline(CALAMA_NEWS_ITEMS[0].tag, `${CALAMA_NEWS_ITEMS[0].text} (${CALAMA_NEWS_ITEMS[0].source})`);
+    atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
 
     // Desbloquear Web Audio tras la primera interacción del usuario
     const unlockAudioOnce = () => {
@@ -330,11 +412,25 @@ async function initCalamaCity() {
       } else if (e.code === 'KeyC') {
         camCtrl.cyclePreset();
       } else if (e.code === 'KeyT') {
-        const lbl = applyTimePreset(timeIdx + 1);
-        const btn = document.getElementById('btn-time');
-        if (btn) btn.textContent = `Luz: ${lbl}`;
+        clock.advanceHours(4);
+        hud.setClockUI(clock);
       } else if (e.code === 'KeyH') {
         audio.playHorn();
+      } else if (e.code === 'KeyK') {
+        earthquakes.trigger(clock.month, clock.day);
+      } else if (e.code === 'KeyR') {
+        const c = missions.cycleContract();
+        hud.setCashAndContractUI(missions.cash, c);
+        atmo.setWaypoint(c.x, c.z, 0xf5c242);
+        hud.showToast(`Nuevo contrato: ${c.title}`, 2600);
+      } else if (e.code === 'KeyG') {
+        const npc = traffic.findNearestNpc(player.x, player.z, 7.0);
+        if (npc) {
+          const line = pickNpcLine(npc.archetype, earthquakes.active, Math.floor(elapsedSec) + player.x);
+          hud.showNpcDialog(npc.roleLabel, line);
+        } else {
+          hud.showToast('Acércate a un peatón o minero para conversar', 2000);
+        }
       } else if (e.code === 'Escape') {
         if (hud.mapOpen) hud.toggleMap(false);
         else hud.togglePause();
@@ -420,6 +516,9 @@ async function initCalamaCity() {
       hud,
       audio,
       missions,
+      clock,
+      earthquakes,
+      atmo,
       applyTimePreset,
       tryToggleVehicle,
       persistNow,
@@ -432,6 +531,10 @@ async function initCalamaCity() {
         inVehicle: Boolean(player.inVehicle),
         discovered: missions.discoveredCount,
         totalLandmarks: missions.totalCount,
+        cash: missions.cash,
+        clock: clock.formatTime(),
+        date: clock.formatDate(),
+        quakeActive: earthquakes.active,
       }),
     };
 
@@ -477,22 +580,67 @@ async function initCalamaCity() {
         }
 
         const focus = getActiveFocus();
+        clock.update(dt);
+        const quakeState = earthquakes.update(dt);
+
         world.propsCtrl.updateSignalPhase(elapsedSec);
+        world.miningRegion?.update(dt, clock.isAfternoonWind ? 1.85 : 1.0);
+        traffic.setQuakeIntensity(quakeState.intensity);
         traffic.update(dt, focus.x, focus.z, elapsedSec, world.colliderGrid);
         camCtrl.update(dt, focus);
+
+        // Aplicar sacudida sísmica real a la cámara durante el sismo mensual
+        if (quakeState.active) {
+          camera.position.x += quakeState.shakeX;
+          camera.position.y += quakeState.shakeY;
+          camera.rotation.z += quakeState.shakeRoll;
+        }
+
+        atmo.update(dt, elapsedSec, focus.x, focus.z, clock, { scene, sunLight, hemiLight }, world, quakeState.dustBoost);
+
         audio.update(dt, {
           inVehicle: focus.inVehicle,
           speed: focus.speed,
           y: focus.y,
           braking: focus.vehicle?.braking,
+          quakeIntensity: quakeState.intensity,
         });
+
+        hud.setClockUI(clock);
+        hud.setQuakeBanner(quakeState);
+
+        // Titulares Radio El Loa (reales + avisos de cambio de turno minero)
+        if (clock.isShiftChange && !lastShiftAnnounced) {
+          lastShiftAnnounced = true;
+          hud.setNewsHeadline('TRÁNSITO', 'Cambio de turno minero activo: buses de personal con prioridad hacia Chuquicamata y Ministro Hales.');
+          newsTimer = 11;
+        } else if (!clock.isShiftChange) {
+          lastShiftAnnounced = false;
+        }
+        newsTimer -= dt;
+        if (newsTimer <= 0 && !quakeState.active) {
+          newsTimer = 11;
+          currentNewsIdx = (currentNewsIdx + 1) % CALAMA_NEWS_ITEMS.length;
+          const it = CALAMA_NEWS_ITEMS[currentNewsIdx];
+          hud.setNewsHeadline(it.tag, `${it.text} (${it.source})`);
+        }
 
         const newlyFound = missions.checkProximity(focus.x, focus.z);
         if (newlyFound.length > 0) {
           hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+          hud.setCashAndContractUI(missions.cash, missions.activeContract);
           const lm = newlyFound[0];
-          hud.showToast(`Hito descubierto: ${lm.name} (${missions.discoveredCount}/${missions.totalCount})`);
+          hud.showToast(`Hito descubierto: ${lm.name} (+$35.000) · ${missions.discoveredCount}/${missions.totalCount}`);
           audio.playDiscoveryChime();
+          persistNow();
+        }
+
+        const doneContract = missions.checkContractCompletion(focus.x, focus.z);
+        if (doneContract) {
+          hud.setCashAndContractUI(missions.cash, missions.activeContract);
+          atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
+          hud.showToast(`¡Contrato completado! +$${doneContract.reward.toLocaleString('es-CL')} · Siguiente: ${missions.activeContract.title}`, 4000);
+          audio.playCashChime();
           persistNow();
         }
 
@@ -518,6 +666,9 @@ async function initCalamaCity() {
         const nearbyVehicle = player.inVehicle
           ? null
           : traffic.findClosestEnterableVehicle(player.x, player.z, 4.6, parkedVehicles);
+        const nearbyNpc = player.inVehicle || nearbyVehicle
+          ? null
+          : traffic.findNearestNpc(player.x, player.z, 6.2);
 
         fpsFrames++;
         fpsAccum += dt;
@@ -532,7 +683,10 @@ async function initCalamaCity() {
           ...focus,
           streetName: currentStreet,
           nearbyVehicle,
+          nearbyNpc,
           perfText,
+          vehicles: traffic.vehicles,
+          contractTarget: missions.activeContract,
         });
       }
 

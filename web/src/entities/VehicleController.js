@@ -72,6 +72,7 @@ export function createVehicleMesh(THREE, variant = 'pickup_minera', bodyColorOve
   const defaultColors = {
     pickup_minera: 0xc8232c, // Rojo camioneta minera clásica de faena en Calama
     colectivo: 0x1c1e22,     // Negro colectivo chileno
+    bus_minero: 0xf0f4f8,    // Blanco/azul/naranjo bus de cambio de turno minero
     sedan: 0x3b6e9c,
   };
   const bodyHex = bodyColorOverride ?? defaultColors[variant] ?? 0xc8232c;
@@ -132,6 +133,21 @@ export function createVehicleMesh(THREE, variant = 'pickup_minera', bodyColorOve
     beacon.position.set(0, 1.76, -0.15);
     bodyGroup.add(beacon);
 
+    // Pértiga minera obligatoria Sernageomin (mástil + banderola naranja + luz LED roja superior)
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 2.25, 5), mDark);
+    pole.position.set(-0.82, 2.15, 0.96);
+    const flag = new THREE.Mesh(
+      new THREE.BoxGeometry(0.42, 0.28, 0.04),
+      new THREE.MeshBasicMaterial({ color: 0xff6b1a })
+    );
+    flag.position.set(-0.62, 3.05, 0.96);
+    const ledTip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.075, 6, 5),
+      new THREE.MeshBasicMaterial({ color: 0xff1f1f })
+    );
+    ledTip.position.set(-0.82, 3.30, 0.96);
+    bodyGroup.add(pole, flag, ledTip);
+
     // Franja reflectante blanca minera lateral
     const stripe = new THREE.Mesh(
       new THREE.BoxGeometry(1.99, 0.10, 4.4),
@@ -148,6 +164,25 @@ export function createVehicleMesh(THREE, variant = 'pickup_minera', bodyColorOve
     const bumperR = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.24, 0.2), mDark);
     bumperR.position.set(0, 0.48, 2.38);
     bodyGroup.add(bumperF, grille, bumperR);
+  } else if (variant === 'bus_minero') {
+    // Bus de transporte de personal minero (Chuquicamata / Ministro Hales)
+    const body = new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.25, 7.8), mBody);
+    body.position.set(0, 1.62, 0);
+    const stripeBlue = new THREE.Mesh(new THREE.BoxGeometry(2.39, 0.45, 7.6), new THREE.MeshLambertMaterial({ color: 0x1e4d8c }));
+    stripeBlue.position.set(0, 1.15, 0);
+    const stripeOrange = new THREE.Mesh(new THREE.BoxGeometry(2.40, 0.16, 7.6), new THREE.MeshLambertMaterial({ color: 0xf27d16 }));
+    stripeOrange.position.set(0, 0.85, 0);
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.78, 6.8), mGlass);
+    windows.position.set(0, 2.05, -0.1);
+    const acUnit = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.28, 2.1), new THREE.MeshLambertMaterial({ color: 0xd9dee3 }));
+    acUnit.position.set(0, 2.86, 0.2);
+    const bumperF = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.34, 0.24), mDark);
+    bumperF.position.set(0, 0.56, -3.92);
+    const bumperR = new THREE.Mesh(new THREE.BoxGeometry(2.38, 0.34, 0.24), mDark);
+    bumperR.position.set(0, 0.56, 3.92);
+    const destSign = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.26, 0.08), new THREE.MeshBasicMaterial({ color: 0xffc83b }));
+    destSign.position.set(0, 2.58, -3.92);
+    bodyGroup.add(body, stripeBlue, stripeOrange, windows, acUnit, bumperF, bumperR, destSign);
   } else {
     // Sedán o Colectivo Urbano de Calama
     const lower = new THREE.Mesh(new THREE.BoxGeometry(1.86, 0.52, 4.35), mBody);
@@ -172,9 +207,9 @@ export function createVehicleMesh(THREE, variant = 'pickup_minera', bodyColorOve
     }
   }
 
-  const zFront = variant === 'pickup_minera' ? -2.39 : -2.19;
-  const zRear = variant === 'pickup_minera' ? 2.39 : 2.19;
-  const yLight = variant === 'pickup_minera' ? 0.82 : 0.66;
+  const zFront = variant === 'pickup_minera' ? -2.39 : (variant === 'bus_minero' ? -3.93 : -2.19);
+  const zRear = variant === 'pickup_minera' ? 2.39 : (variant === 'bus_minero' ? 3.93 : 2.19);
+  const yLight = variant === 'pickup_minera' ? 0.82 : (variant === 'bus_minero' ? 0.86 : 0.66);
 
   const brakeGeos = [];
   for (const sx of [-0.68, 0.68]) {
@@ -195,11 +230,11 @@ export function createVehicleMesh(THREE, variant = 'pickup_minera', bodyColorOve
   bodyGroup.add(new THREE.Mesh(mergedBrakes, brakeLightMat));
 
   // 4 Ruedas independientes (neumático + llanta fusionados en 1 malla por rueda)
-  const wheelRadius = variant === 'pickup_minera' ? 0.40 : 0.34;
-  const wheelWidth = 0.26;
-  const wheelX = variant === 'pickup_minera' ? 0.94 : 0.88;
-  const wheelZFront = variant === 'pickup_minera' ? -1.48 : -1.32;
-  const wheelZRear = variant === 'pickup_minera' ? 1.45 : 1.32;
+  const wheelRadius = variant === 'pickup_minera' ? 0.40 : (variant === 'bus_minero' ? 0.48 : 0.34);
+  const wheelWidth = variant === 'bus_minero' ? 0.32 : 0.26;
+  const wheelX = variant === 'pickup_minera' ? 0.94 : (variant === 'bus_minero' ? 1.12 : 0.88);
+  const wheelZFront = variant === 'pickup_minera' ? -1.48 : (variant === 'bus_minero' ? -2.55 : -1.32);
+  const wheelZRear = variant === 'pickup_minera' ? 1.45 : (variant === 'bus_minero' ? 2.35 : 1.32);
 
   const tireGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 12);
   tireGeo.rotateZ(Math.PI * 0.5);

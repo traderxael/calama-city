@@ -8,6 +8,7 @@ import { searchMap } from './MapGPS.js';
 const VARIANT_LABELS = {
   pickup_minera: 'Camioneta Minera 4x4',
   colectivo: 'Colectivo Urbano Calama',
+  bus_minero: 'Bus Minero de Turno',
   sedan: 'Automóvil Urbano',
 };
 
@@ -51,12 +52,36 @@ export class HUDController {
     this.mapOpenBtn = doc.getElementById('btn-open-map');
     this.qualitySelect = doc.getElementById('select-quality');
     this.missionPillEl = doc.getElementById('hud-mission-pill');
+    this.cashPillEl = doc.getElementById('hud-cash-pill');
+    this.contractTextEl = doc.getElementById('hud-contract-text');
+    this.routeContractBtn = doc.getElementById('btn-route-contract');
+    this.nextContractBtn = doc.getElementById('btn-next-contract');
+    this.quakeBtn = doc.getElementById('btn-quake');
+    this.clockEl = doc.getElementById('hud-clock');
+    this.periodEl = doc.getElementById('hud-period');
+    this.dateEl = doc.getElementById('hud-date');
+    this.quakeCdEl = doc.getElementById('hud-quake-cd');
+    this.nextMonthBtn = doc.getElementById('btn-next-month');
+    this.quakeAlertEl = doc.getElementById('quake-alert');
+    this.quakeAlertTitleEl = doc.getElementById('quake-alert-title');
+    this.quakeAlertSubEl = doc.getElementById('quake-alert-sub');
+    this.npcDialogEl = doc.getElementById('npc-dialog');
+    this.npcDialogRoleEl = doc.getElementById('npc-dialog-role');
+    this.npcDialogTextEl = doc.getElementById('npc-dialog-text');
+    this.newsTagEl = doc.getElementById('news-tag');
+    this.newsTextEl = doc.getElementById('news-text');
+    this.speedBtns = [
+      doc.getElementById('btn-spd-1'),
+      doc.getElementById('btn-spd-10'),
+      doc.getElementById('btn-spd-30'),
+    ].filter(Boolean);
     this.toastEl = doc.getElementById('hud-toast');
     this.pauseProgressEl = doc.getElementById('pause-progress');
     this.volumeInput = doc.getElementById('audio-volume');
     this.volumeValEl = doc.getElementById('audio-volume-val');
     this.saveBtn = doc.getElementById('btn-save-game');
     this.resetSaveBtn = doc.getElementById('btn-reset-save');
+    this._npcTimer = null;
 
     this.mapOpen = false;
     this.paused = false;
@@ -105,6 +130,30 @@ export class HUDController {
       this.callbacks.onResetSave?.();
       this.showToast('Progreso reiniciado');
     });
+
+    this.quakeBtn?.addEventListener('click', () => {
+      this.callbacks.onTriggerQuake?.();
+    });
+
+    this.routeContractBtn?.addEventListener('click', () => {
+      this.callbacks.onRouteContract?.();
+    });
+
+    this.nextContractBtn?.addEventListener('click', () => {
+      this.callbacks.onNextContract?.();
+    });
+
+    this.nextMonthBtn?.addEventListener('click', () => {
+      this.callbacks.onJumpMonth?.();
+    });
+
+    for (const btn of this.speedBtns) {
+      btn.addEventListener('click', () => {
+        const spd = Number(btn.getAttribute('data-spd')) || 1;
+        this.callbacks.onSetClockSpeed?.(spd);
+        this.speedBtns.forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    }
 
     this.qualitySelect?.addEventListener('change', (e) => {
       this.callbacks.onChangeQuality?.(e.target.value);
@@ -296,6 +345,55 @@ export class HUDController {
     }
   }
 
+  setCashAndContractUI(cash, contract) {
+    if (this.cashPillEl) {
+      this.cashPillEl.textContent = `$ ${Math.round(cash).toLocaleString('es-CL')}`;
+    }
+    if (this.contractTextEl && contract) {
+      this.contractTextEl.textContent = `Contrato ($${(contract.reward / 1000).toFixed(0)}k): ${contract.title}`;
+    }
+  }
+
+  setClockUI(clock) {
+    if (!clock) return;
+    if (this.clockEl) this.clockEl.textContent = clock.formatTime();
+    if (this.periodEl) this.periodEl.textContent = clock.getPeriodLabel();
+    if (this.dateEl) this.dateEl.textContent = clock.formatDate();
+    if (this.quakeCdEl) this.quakeCdEl.textContent = `Sismo en ${clock.daysUntilQuake}d`;
+  }
+
+  setQuakeBanner(quakeState) {
+    if (!this.quakeAlertEl) return;
+    if (!quakeState || !quakeState.active || !quakeState.event) {
+      this.quakeAlertEl.hidden = true;
+      return;
+    }
+    this.quakeAlertEl.hidden = false;
+    const ev = quakeState.event;
+    if (this.quakeAlertTitleEl) {
+      this.quakeAlertTitleEl.textContent = `ALERTA SÍSMICA · M ${ev.magnitude.toFixed(1)} (${quakeState.phase})`;
+    }
+    if (this.quakeAlertSubEl) {
+      this.quakeAlertSubEl.textContent = `${ev.epicenter} · prof. ${ev.depthKm} km · ${ev.tsunami}`;
+    }
+  }
+
+  showNpcDialog(roleLabel, line, durationMs = 4500) {
+    if (!this.npcDialogEl) return;
+    if (this.npcDialogRoleEl) this.npcDialogRoleEl.textContent = roleLabel;
+    if (this.npcDialogTextEl) this.npcDialogTextEl.textContent = `“${line}”`;
+    this.npcDialogEl.hidden = false;
+    if (this._npcTimer) clearTimeout(this._npcTimer);
+    this._npcTimer = setTimeout(() => {
+      if (this.npcDialogEl) this.npcDialogEl.hidden = true;
+    }, durationMs);
+  }
+
+  setNewsHeadline(tag, text) {
+    if (this.newsTagEl) this.newsTagEl.textContent = tag;
+    if (this.newsTextEl) this.newsTextEl.textContent = text;
+  }
+
   showToast(message, durationMs = 2800) {
     if (!this.toastEl) return;
     this.toastEl.textContent = message;
@@ -328,6 +426,8 @@ export class HUDController {
       showBuildings: true,
       showLabels: true,
       allowTiles: true,
+      vehicles: this.callbacks.getVehicles?.(),
+      contractTarget: this.callbacks.getContractTarget?.(),
     });
   }
 
@@ -370,6 +470,9 @@ export class HUDController {
         const vName = VARIANT_LABELS[state.nearbyVehicle.variant] || 'vehículo';
         this.promptEl.hidden = false;
         this.promptEl.textContent = `Presiona E para conducir ${vName}`;
+      } else if (!state.vehicle && state.nearbyNpc) {
+        this.promptEl.hidden = false;
+        this.promptEl.textContent = `Presiona G para hablar con ${state.nearbyNpc.roleLabel}`;
       } else {
         this.promptEl.hidden = true;
       }
@@ -402,6 +505,8 @@ export class HUDController {
           showBuildings: true,
           showLabels: false,
           allowTiles: false,
+          vehicles: state.vehicles,
+          contractTarget: state.contractTarget,
         });
       }
     }

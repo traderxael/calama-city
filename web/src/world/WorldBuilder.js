@@ -5,6 +5,7 @@ import { buildRoadMeshes } from './RoadNetworkMesh.js';
 import { buildChunkedBuildings } from './BuildingMesh.js';
 import { buildStreetProps } from './StreetProps.js';
 import { buildLandmarks3D } from './Landmarks3D.js';
+import { buildMiningRegion } from './MiningRegion.js';
 
 /**
  * Ensamblador principal del mundo 3D de Calama:
@@ -267,6 +268,12 @@ export function buildWorld(THREE, mapData, options = {}) {
   const propsCtrl = buildStreetProps(THREE, mapData);
   root.add(propsCtrl.group);
 
+  // 7. Región minera y hitos periféricos (Chuquicamata, Ministro Hales, Parque Eólico, Topáter)
+  const miningRegion = options.includeMiningRegion
+    ? buildMiningRegion(THREE, colliderGrid)
+    : null;
+  if (miningRegion) root.add(miningRegion.group);
+
   let staticMeshCount = 0;
   root.traverse((o) => {
     if (o.isMesh || o.isInstancedMesh) staticMeshCount++;
@@ -277,6 +284,7 @@ export function buildWorld(THREE, mapData, options = {}) {
     textures,
     colliderGrid,
     propsCtrl,
+    miningRegion,
     landmarks: landmarksRes.items,
     buildingMaterials: bRes.materials,
     stats: {

@@ -569,6 +569,33 @@ export class MapGPSController {
       }
     }
 
+    // Contornos mineros (Rajo Chuquicamata y Ministro Hales) y Ruta Minera CH-24
+    if (typeof ctx.ellipse === 'function') {
+      const drawPit = (cx, cz, rx, rz, colors) => {
+        if (cx + rx < minVX || cx - rx > maxVX || cz + rz < minVZ || cz - rz > maxVZ) return;
+        const [sx, sy] = toScreen(cx, cz);
+        for (let k = 0; k < colors.length; k++) {
+          const f = 1 - k * 0.22;
+          ctx.fillStyle = colors[k];
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, (rx * f) / mpp, (rz * f) / mpp, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+      drawPit(1050, -4850, 620, 440, ['rgba(181,134,90,0.65)', 'rgba(143,102,69,0.72)', 'rgba(63,129,118,0.8)', 'rgba(45,108,104,0.85)']);
+      drawPit(420, -3950, 215, 165, ['rgba(181,134,90,0.62)', 'rgba(122,94,72,0.72)', 'rgba(69,116,110,0.82)']);
+    }
+
+    // Ruta Minera CH-24 en mapa
+    ctx.strokeStyle = '#e0b354';
+    ctx.lineWidth = Math.max(1.6, 16 / mpp);
+    ctx.beginPath();
+    const [ch0x, ch0y] = toScreen(1005, -3250);
+    const [ch1x, ch1y] = toScreen(1050, -4240);
+    ctx.moveTo(ch0x, ch0y); ctx.lineTo(ch1x, ch1y);
+    ctx.moveTo(...toScreen(1025, -3720)); ctx.lineTo(...toScreen(640, -3760));
+    ctx.stroke();
+
     // Ruta GPS activa
     if (this.route && this.route.length >= 2) {
       ctx.strokeStyle = '#36d6ff';
@@ -581,7 +608,7 @@ export class MapGPSController {
       ctx.stroke();
     }
 
-    // Marcadores de hitos emblemáticos
+    // Marcadores de hitos emblemáticos con color por categoría
     if (showLabels) {
       ctx.font = '600 11px system-ui, sans-serif';
       ctx.textAlign = 'left';
@@ -591,19 +618,49 @@ export class MapGPSController {
         if (seenNames.has(lm.name) || !inBounds(lm.cx, lm.cz)) continue;
         seenNames.add(lm.name);
         const [sx, sy] = toScreen(lm.cx, lm.cz);
-        ctx.fillStyle = '#f48c42';
+        const pinColor = lm.category === 'mina'
+          ? '#ff9f1c'
+          : (lm.category === 'energia'
+            ? '#38d39f'
+            : (lm.category === 'historia'
+              ? '#e8c448'
+              : (lm.kind === 'hospital_cobre' || lm.kind === 'clinica_mutual' ? '#ff6b6b' : '#f48c42')));
+        ctx.fillStyle = pinColor;
         ctx.beginPath();
-        ctx.arc(sx, sy, 4.2, 0, Math.PI * 2);
+        ctx.arc(sx, sy, lm.category === 'mina' ? 5.8 : 4.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#101419';
         ctx.lineWidth = 1.5;
         ctx.stroke();
 
-        if (mpp <= 5.5) {
+        if (mpp <= 8.5 || lm.category === 'mina' || lm.category === 'energia') {
           ctx.fillStyle = '#f5efe6';
-          ctx.fillText(lm.name, sx + 7, sy);
+          ctx.fillText(lm.name, sx + 8, sy);
         }
       }
+    }
+
+    // Puntos de tráfico/NPCs vivos en minimapa/mapa (si se entregan)
+    if (Array.isArray(viewOpts.vehicles)) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      for (let i = 0; i < viewOpts.vehicles.length; i++) {
+        const v = viewOpts.vehicles[i];
+        if (!inBounds(v.x, v.z)) continue;
+        const [vx, vy] = toScreen(v.x, v.z);
+        ctx.fillRect(vx - 1.5, vy - 1.5, 3, 3);
+      }
+    }
+
+    // Pin de contrato activo (dorado)
+    if (viewOpts.contractTarget && inBounds(viewOpts.contractTarget.x, viewOpts.contractTarget.z)) {
+      const [cx, cy] = toScreen(viewOpts.contractTarget.x, viewOpts.contractTarget.z);
+      ctx.fillStyle = '#f5c242';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#111318';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
 
     // Pin de destino

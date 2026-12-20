@@ -88,6 +88,18 @@ export class AudioSystem {
       brakeSrc.connect(brakeFilter).connect(this.brakeGain).connect(this.masterGain);
       brakeSrc.start();
 
+      // 4. Estruendo sísmico grave (terremotos mensuales de Calama)
+      this.quakeOsc = this.ctx.createOscillator();
+      this.quakeOsc.type = 'sawtooth';
+      this.quakeOsc.frequency.value = 34;
+      this.quakeFilter = this.ctx.createBiquadFilter();
+      this.quakeFilter.type = 'lowpass';
+      this.quakeFilter.frequency.value = 82;
+      this.quakeGain = this.ctx.createGain();
+      this.quakeGain.gain.value = 0;
+      this.quakeOsc.connect(this.quakeFilter).connect(this.quakeGain).connect(this.masterGain);
+      this.quakeOsc.start();
+
       this.initialized = true;
       return true;
     } catch {
@@ -128,6 +140,12 @@ export class AudioSystem {
     const inVehicle = Boolean(state.inVehicle);
     const speed = Math.abs(state.speed || 0);
     const braking = Boolean(state.braking);
+    const quake = Math.max(0, Math.min(1, Number(state.quakeIntensity) || 0));
+
+    if (this.quakeGain && this.quakeOsc) {
+      this.quakeGain.gain.setTargetAtTime(quake * 0.24, now, 0.08);
+      this.quakeOsc.frequency.setTargetAtTime(26 + quake * 18, now, 0.12);
+    }
 
     if (inVehicle) {
       const norm = Math.min(1, speed / 34);
@@ -216,6 +234,47 @@ export class AudioSystem {
       osc.connect(gain).connect(this.masterGain);
       osc.start(t);
       osc.stop(t + 0.38);
+    });
+    return true;
+  }
+
+  playQuakeAlert() {
+    if (!this.initialized || !this.ctx || this.muted) return false;
+    this.resumeIfSuspended();
+    const now = this.ctx.currentTime;
+    // Alerta bitonal tipo SENAPRED
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.32;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(i % 2 === 0 ? 880 : 660, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.075, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      osc.connect(gain).connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.27);
+    }
+    return true;
+  }
+
+  playCashChime() {
+    if (!this.initialized || !this.ctx || this.muted) return false;
+    this.resumeIfSuspended();
+    const now = this.ctx.currentTime;
+    [659.25, 987.77, 1318.5].forEach((freq, idx) => {
+      const t = now + idx * 0.07;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.001, t);
+      gain.gain.linearRampToValueAtTime(0.08, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.connect(gain).connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.3);
     });
     return true;
   }

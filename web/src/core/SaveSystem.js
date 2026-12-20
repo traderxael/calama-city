@@ -62,6 +62,17 @@ export function saveGameState(state, storage = getDefaultStorage()) {
       discoveredLandmarks: Array.isArray(state.discoveredLandmarks)
         ? [...new Set(state.discoveredLandmarks.map(String))]
         : [],
+      cash: Number.isFinite(state.cash) ? state.cash : 50000,
+      completedContracts: Number.isInteger(state.completedContracts) ? state.completedContracts : 0,
+      activeContractIdx: Number.isInteger(state.activeContractIdx) ? state.activeContractIdx : 0,
+      clock: state.clock && typeof state.clock === 'object'
+        ? {
+            hour: Number.isFinite(state.clock.hour) ? state.clock.hour : 10.5,
+            day: Number.isInteger(state.clock.day) ? state.clock.day : 1,
+            month: Number.isInteger(state.clock.month) ? state.clock.month : 1,
+          }
+        : null,
+      quakeHistory: Array.isArray(state.quakeHistory) ? state.quakeHistory.slice(0, 12) : [],
     };
     storage.setItem(SAVE_KEY, JSON.stringify(payload));
     return true;

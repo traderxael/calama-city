@@ -12,8 +12,9 @@ Plan de mejoras interactivo (auditoría Unity + Web): **[Plan de mejoras en GitH
 Recreación jugable en navegador a escala real (`1 unidad = 1 metro`, origen en Plaza 23 de Marzo) construida a partir de datos reales de **OpenStreetMap** (`web/data/calama_map.json`):
 - **3.005 tramos de calles reales** con nombres, sentidos `oneway`, **209 semáforos reales** y **651 pasos de cebra**.
 - **9.448 edificaciones** (1.177 huellas reales OSM + 8.271 de relleno urbano respetando veredas, plazas, parques, vía férrea FCAB y Río Loa).
-- **16 hitos nombrados en mapa** (Catedral San Juan Bautista, Plaza 23 de Marzo, Ilustre Municipalidad, Paseo Eleuterio Ramírez y Monumento al Minero, Edificio Corporativo Codelco Norte, Estadio Zorros del Desierto, Mall Plaza, Terminal de Buses, Parque El Loa, Hospital del Cobre, Colegio Chuquicamata, Clínica Mutual, Club/Sede Cobreloa y Dinosaurios del Parque).
-- **434 POIs reales** buscables con GPS A* (con MinHeap binario y adyacencia cacheada) y renderizado vectorial con índice espacial.
+- **16 hitos nombrados en mapa OSM + 4 zonas expandidas (20 hitos totales):** Catedral San Juan Bautista, Plaza 23 de Marzo, Ilustre Municipalidad, Paseo Eleuterio Ramírez y Monumento al Minero, Edificio Corporativo Codelco Norte, Estadio Zorros del Desierto, Mall Plaza, Terminal de Buses, Parque El Loa, Hospital del Cobre, Colegio Chuquicamata, Clínica Mutual, Club/Sede Cobreloa, Dinosaurios del Parque, **Rajo Abierto Chuquicamata** (con camiones CAEX en movimiento y Patio 7), **Mina Ministro Hales** (domo de concentrado y correa cubierta), **Parque Eólico Valle de Los Vientos (90 MW)** (10 aerogeneradores animados) y **Obelisco Batalla de Topáter**.
+- **Experiencia tipo GTA V en Calama:** ciclo solar continuo de 24 h (cielo gradiente + 1.100 estrellas de Atacama + polvo/viento vespertino), **reloj y calendario (`1× / 10× / 30×`) con terremoto mensual automático** (ondas P/S/réplica, sacudida de cámara, estruendo sísmico Web Audio, alerta SENAPRED, reacción de autos y NPCs), **Radio El Loa** con titulares reales de Calama (2026), **contratos con recompensas en CLP (`$`) y baliza 3D**, **NPCs con arquetipos locales y diálogos (`G`)**, camionetas mineras con **pértiga/baliza Sernageomin** y **buses mineros de turno**.
+- **434 POIs reales** buscables con GPS A* (con MinHeap binario y adyacencia cacheada), mapa categorizado con contornos de las minas y renderizado vectorial con índice espacial.
 - **Conducción, tráfico IA con distancia de seguridad**, audio procedural (**Web Audio API**: motor, frenos, claxon `H`, pasos, brisa desértica), **guardado automático en `localStorage`** y progreso de exploración de hitos.
 - **Controles táctiles mejorados** (`touchcancel`, saltar/freno, claxon, paneo táctil del mapa GPS).
 
@@ -46,10 +47,13 @@ La escena solo contiene un GameObject con `ArranqueCalamaCity`. Al iniciar, ese 
 | Correr | `Shift` + `WASD` | `Shift` + `WASD` |
 | Saltar / Freno de mano | `ESPACIO` | `ESPACIO` |
 | Entrar/salir del coche | `E` | `E` / `F` |
+| Hablar con NPC local | — | `G` |
 | Claxon | — | `H` |
+| Simular terremoto mensual | — | `K` |
+| Cambiar contrato | — | `R` |
 | Mapa GPS | — | `M` |
 | Cámara | — | `C` |
-| Ciclo solar | — | `T` |
+| Ciclo solar / Adelantar +4h | — | `T` |
 | Pausa | `ESC` | `ESC` |
 
 ## Arquitectura técnica

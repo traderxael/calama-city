@@ -25,12 +25,21 @@
       </div>
     </div>
     <div id="hud-gps-banner" class="gps-banner" hidden></div>
+    <div id="hud-contract-banner" class="contract-banner">
+      <span id="hud-contract-text">Contrato: Traslado de turno → Mina Ministro Hales</span>
+      <div class="contract-actions">
+        <button id="btn-route-contract" type="button" class="btn-tiny">GPS</button>
+        <button id="btn-next-contract" type="button" class="btn-tiny">Otro (R)</button>
+      </div>
+    </div>
     <div class="toolbar-row">
       <button id="btn-open-map" type="button" class="hud-btn">Mapa GPS (M)</button>
-      <button id="btn-time" type="button" class="hud-btn">Luz: Día Atacama</button>
+      <button id="btn-time" type="button" class="hud-btn">Saltar +4h (T)</button>
       <button id="btn-camera" type="button" class="hud-btn">Cámara (C)</button>
       <button id="btn-audio" type="button" class="hud-btn" aria-pressed="false" aria-label="Alternar audio">Audio: ON</button>
-      <span id="hud-mission-pill" class="mission-pill" title="Hitos reales de Calama descubiertos">Hitos 0/16</span>
+      <button id="btn-quake" type="button" class="hud-btn btn-quake" title="Simular sismo mensual de Calama">Sismo (K)</button>
+      <span id="hud-cash-pill" class="cash-pill" title="Fondos acumulados CLP">$ 50.000</span>
+      <span id="hud-mission-pill" class="mission-pill" title="Hitos reales de Calama descubiertos">Hitos 0/20</span>
       <label for="select-quality" class="street-caption" style="display:none;">Calidad</label>
       <select id="select-quality" class="hud-select" aria-label="Calidad gráfica">
         <option value="low">Calidad: Baja (GT 640)</option>
@@ -40,8 +49,24 @@
     </div>
   </div>
 
-  <!-- HUD Superior Derecho: Minimapa vectorial real -->
+  <!-- HUD Superior Derecho: Reloj/Calendario, Radar Minimapa y FPS -->
   <div class="hud-top-right">
+    <div class="clock-card">
+      <div class="clock-top">
+        <span id="hud-clock" class="clock-time">10:30</span>
+        <span id="hud-period" class="clock-period">Día Atacama</span>
+      </div>
+      <div class="clock-meta">
+        <span id="hud-date">Día 1 · Mes 1</span>
+        <span id="hud-quake-cd" class="quake-cd">Sismo en 30d</span>
+      </div>
+      <div class="clock-speeds">
+        <button id="btn-spd-1" type="button" class="btn-tiny active" data-spd="1">1×</button>
+        <button id="btn-spd-10" type="button" class="btn-tiny" data-spd="10">10×</button>
+        <button id="btn-spd-30" type="button" class="btn-tiny" data-spd="30">30×</button>
+        <button id="btn-next-month" type="button" class="btn-tiny" title="Avanzar al próximo mes (terremoto mensual)">+1 Mes</button>
+      </div>
+    </div>
     <div class="minimap-frame" title="Abrir Mapa GPS de Calama (M)">
       <canvas id="minimap-canvas" width="210" height="210"></canvas>
       <div class="minimap-hint">
@@ -52,8 +77,18 @@
     <div id="hud-perf" class="perf-readout">60 FPS</div>
   </div>
 
-  <!-- Aviso contextual -->
+  <!-- Banner de Alerta Sísmica (SENAPRED-style) -->
+  <div id="quake-alert" class="quake-alert" role="alert" hidden>
+    <div class="quake-alert-title" id="quake-alert-title">ALERTA SÍSMICA — CALAMA</div>
+    <div class="quake-alert-sub" id="quake-alert-sub">Magnitud 6.9 · SHOA descarta tsunami (ciudad interior)</div>
+  </div>
+
+  <!-- Aviso contextual y diálogo NPC -->
   <div id="hud-prompt" class="hud-prompt" hidden>Presiona E para conducir</div>
+  <div id="npc-dialog" class="npc-dialog" hidden>
+    <strong id="npc-dialog-role">Minero de turno</strong>
+    <span id="npc-dialog-text">...</span>
+  </div>
   <!-- Toast de hitos descubiertos / guardado -->
   <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" hidden></div>
 
@@ -74,10 +109,14 @@
     </div>
   </div>
 
-  <!-- Guía de controles y créditos OSM -->
+  <!-- Guía de controles, Radio El Loa y créditos OSM -->
   <div class="hud-bottom-left">
+    <div class="news-ticker" aria-live="polite">
+      <span id="news-tag" class="news-tag">RADIO EL LOA</span>
+      <span id="news-text" class="news-text">Calama en vivo: Codelco evalúa extender rajo Chuquicamata hasta 2038.</span>
+    </div>
     <div class="controls-bar">
-      <b>WASD</b> mover/conducir · <b>Shift</b> correr · <b>Espacio</b> saltar/freno · <b>E</b> subir/bajar · <b>H</b> claxon · <b>M</b> mapa GPS · <b>T</b> luz · <b>Esc</b> pausa
+      <b>WASD</b> mover/conducir · <b>E</b> auto · <b>G</b> hablar NPC · <b>H</b> claxon · <b>R</b> contrato · <b>K</b> sismo · <b>M</b> mapa · <b>T</b> +4h · <b>Esc</b> pausa
     </div>
     <div class="osm-credit">
       Cartografía escala 1:1 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)
@@ -98,8 +137,15 @@
     <div class="map-dialog" role="dialog" aria-label="Mapa GPS de Calama">
       <div class="map-sidebar">
         <h2>Mapa y GPS — Calama Real</h2>
-        <label for="map-search-input" class="street-caption">Buscar calle, hito o comercio</label>
-        <input id="map-search-input" type="search" class="map-search" placeholder="Ej: Ramírez, Catedral, Zorros, Codelco..." />
+        <label for="map-search-input" class="street-caption">Buscar calle, mina, hito o comercio</label>
+        <input id="map-search-input" type="search" class="map-search" placeholder="Ej: Chuquicamata, Hales, Eólico, Topáter, Zorros..." />
+        <div class="map-legend">
+          <span><i style="background:#ff9f1c"></i> Minas</span>
+          <span><i style="background:#38d39f"></i> Energía</span>
+          <span><i style="background:#e8c448"></i> Historia</span>
+          <span><i style="background:#ff6b6b"></i> Salud</span>
+          <span><i style="background:#f5c242"></i> Contrato</span>
+        </div>
         <div id="map-search-results" class="search-results"></div>
       </div>
       <div class="map-viewport">
@@ -120,22 +166,24 @@
     <div class="pause-card" role="dialog" aria-label="Menú de Pausa">
       <h2>PAUSA — CALAMA CITY</h2>
       <p>
-        Recreación 3D a escala real (1 metro = 1 unidad) de Calama, Región de Antofagasta, Chile.
-        Incluye 3.005 tramos viales reales, 9.448 edificaciones, 209 semáforos, 651 pasos de cebra y 434 POIs.
+        Recreación 3D tipo sandbox (1 metro = 1 unidad) de Calama, Región de Antofagasta, Chile.
+        Incluye 3.005 tramos viales reales, 9.448 edificaciones, 209 semáforos, 651 pasos de cebra, 434 POIs,
+        <strong>Rajo Chuquicamata</strong>, <strong>Mina Ministro Hales</strong>, <strong>Parque Eólico Valle de Los Vientos (90 MW)</strong> y <strong>Obelisco Topáter</strong>.
       </p>
       <div class="pause-row">
         <label for="audio-volume">Volumen audio</label>
         <input id="audio-volume" type="range" min="0" max="100" value="60" />
         <span id="audio-volume-val">60%</span>
       </div>
-      <div id="pause-progress" class="pause-progress">Hitos descubiertos: 0/16</div>
+      <div id="pause-progress" class="pause-progress">Hitos descubiertos: 0/20</div>
       <div class="pause-actions">
         <button id="btn-save-game" type="button" class="hud-btn">Guardar partida</button>
         <button id="btn-reset-save" type="button" class="hud-btn">Reiniciar progreso</button>
         <a href="./plan-mejoras.html" class="hud-btn hud-link">Plan de mejoras</a>
       </div>
-      <p>
-        Datos geográficos: <strong>© OpenStreetMap contributors (ODbL)</strong>. Audio procedural Web Audio API y guardado local en navegador.
+      <p style="font-size:12px;">
+        Cartografía © <strong>OpenStreetMap contributors (ODbL)</strong>. Titulares reales de referencia: Maray, Atacama Noticias, Calama en Línea, Meganoticias y TVN (2026).
+        Ciclo solar continuo con sismo automático mensual y audio procedural Web Audio API.
       </p>
       <button id="btn-resume" type="button" class="hud-btn btn-accent">Continuar jugando (Esc)</button>
     </div>

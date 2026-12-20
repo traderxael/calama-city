@@ -213,6 +213,174 @@ html, body {
   gap: 8px;
 }
 
+.contract-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 520px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  background: rgba(20, 24, 32, 0.84);
+  border: 1px solid rgba(245, 194, 66, 0.5);
+  color: #f8ecd0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.contract-actions { display: flex; gap: 5px; flex-shrink: 0; }
+.btn-tiny {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-main);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 5px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.btn-tiny:hover, .btn-tiny.active {
+  background: var(--accent-copper);
+  color: #111318;
+  border-color: transparent;
+}
+.btn-quake {
+  border-color: rgba(255, 107, 107, 0.6) !important;
+  color: #ffb3b3 !important;
+}
+.cash-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #56f0b2;
+  background: rgba(14, 38, 28, 0.88);
+  border: 1px solid rgba(86, 240, 178, 0.45);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-card {
+  background: rgba(14, 18, 24, 0.88);
+  border: 1px solid var(--border-copper);
+  border-radius: 10px;
+  padding: 8px 10px;
+  width: 210px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.clock-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+}
+.clock-time {
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-gold);
+  line-height: 1;
+}
+.clock-period {
+  font-size: 10.5px;
+  color: var(--accent-cyan);
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.clock-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.quake-cd { color: #ff9c8a; font-weight: 700; }
+.clock-speeds { display: flex; gap: 4px; justify-content: space-between; }
+
+.quake-alert {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 48;
+  background: rgba(128, 16, 16, 0.94);
+  border: 2px solid #ffaa33;
+  border-radius: 12px;
+  padding: 10px 22px;
+  text-align: center;
+  box-shadow: 0 0 36px rgba(255, 60, 40, 0.55);
+  animation: pulseQuake 0.7s infinite alternate;
+  pointer-events: none;
+}
+.quake-alert-title {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #ffe08a;
+}
+.quake-alert-sub { font-size: 12.5px; color: #ffffff; margin-top: 2px; }
+@keyframes pulseQuake {
+  from { box-shadow: 0 0 22px rgba(255, 60, 40, 0.45); }
+  to { box-shadow: 0 0 42px rgba(255, 166, 30, 0.78); }
+}
+
+.npc-dialog {
+  position: fixed;
+  bottom: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  max-width: 440px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--accent-gold);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--text-main);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+}
+.npc-dialog strong { color: var(--accent-gold); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+.news-ticker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 680px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(12, 16, 22, 0.88);
+  border: 1px solid rgba(54, 214, 255, 0.35);
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: #e9eff7;
+}
+.news-tag {
+  background: var(--accent-copper);
+  color: #111318;
+  font-weight: 800;
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.news-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0 10px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.map-legend span { display: inline-flex; align-items: center; gap: 4px; }
+.map-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+
 /* HUD Superior Derecho: Minimapa */
 .hud-top-right {
   position: fixed;

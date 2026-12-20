@@ -102,11 +102,13 @@ export class TrafficAndPeds {
 
   _initCars() {
     if (!this.edges.length) return;
-    const variants = ['pickup_minera', 'colectivo', 'sedan', 'colectivo', 'pickup_minera', 'sedan'];
+    const variants = ['pickup_minera', 'colectivo', 'bus_minero', 'sedan', 'colectivo', 'pickup_minera'];
 
     for (let i = 0; i < this.maxCars; i++) {
       const variant = variants[i % variants.length];
-      const color = variant === 'colectivo' ? 0x1c1e22 : CAR_PALETTE[i % CAR_PALETTE.length];
+      const color = variant === 'colectivo'
+        ? 0x1c1e22
+        : (variant === 'bus_minero' ? 0xf0f4f8 : (variant === 'pickup_minera' ? (i % 2 === 0 ? 0xf4f4f2 : 0xc8232c) : CAR_PALETTE[i % CAR_PALETTE.length]));
       const veh = new VehicleController(this.THREE, { variant, color, x: 0, z: 0 });
       this.group.add(veh.mesh);
       this.vehicles.push(veh);
@@ -118,7 +120,7 @@ export class TrafficAndPeds {
         toNode: edge.v,
         progress: (i * 0.19) % 0.85,
         speed: 7.5 + (i % 4) * 1.4,
-        cruiseSpeed: 8.5 + (i % 4) * 1.5,
+        cruiseSpeed: variant === 'bus_minero' ? 6.8 + (i % 3) : 8.5 + (i % 4) * 1.5,
       };
       this._placeAiCar(ai);
       this.cars.push(ai);
@@ -144,9 +146,26 @@ export class TrafficAndPeds {
 
   _initPeds() {
     const count = this.maxPeds;
+    const archetypes = [
+      { id: 'minero', label: 'Minero de turno', jacket: 0xf27d16, helmet: 0xf7d02c },
+      { id: 'cobreloa', label: 'Hincha de Cobreloa', jacket: 0xe6651c, helmet: null },
+      { id: 'vecino', label: 'Vecino de Calama', jacket: 0x3b6e9c, helmet: null },
+      { id: 'estudiante', label: 'Estudiante', jacket: 0x2d8a6e, helmet: null },
+      { id: 'minero', label: 'Técnico Codelco', jacket: 0xd9e021, helmet: 0xf7f7f7 },
+      { id: 'vecino', label: 'Comerciante', jacket: 0x9b3b48, helmet: null },
+    ];
     for (let i = 0; i < count; i++) {
-      const built = PlayerController.createCharacterMesh(this.THREE, PED_JACKETS[i % PED_JACKETS.length]);
+      const arch = archetypes[i % archetypes.length];
+      const built = PlayerController.createCharacterMesh(this.THREE, arch.jacket);
       const mesh = built.root;
+      if (arch.helmet !== null) {
+        const helmet = new this.THREE.Mesh(
+          new this.THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          new this.THREE.MeshLambertMaterial({ color: arch.helmet })
+        );
+        helmet.position.set(0, 1.54, 0);
+        mesh.add(helmet);
+      }
       mesh.scale.setScalar(0.94 + (i % 3) * 0.04);
       this.group.add(mesh);
 
@@ -158,6 +177,8 @@ export class TrafficAndPeds {
 
       this.peds.push({
         mesh,
+        archetype: arch.id,
+        roleLabel: arch.label,
         leftLeg: built.leftLegPivot,
         rightLeg: built.rightLegPivot,
         leftArm: built.leftArmPivot,
@@ -170,6 +191,25 @@ export class TrafficAndPeds {
         timer: 3 + (i % 5),
       });
     }
+  }
+
+  findNearestNpc(px, pz, maxDist = 5.5) {
+    let best = null;
+    let bestD2 = maxDist * maxDist;
+    for (let i = 0; i < this.peds.length; i++) {
+      const p = this.peds[i];
+      const dx = p.x - px, dz = p.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = p;
+      }
+    }
+    return best;
+  }
+
+  setQuakeIntensity(q) {
+    this.quakeIntensity = Math.max(0, Math.min(1, Number(q) || 0));
   }
 
   findClosestEnterableVehicle(px, pz, maxDist = 4.4, extraVehicles = []) {
@@ -245,10 +285,12 @@ export class TrafficAndPeds {
         }
       }
 
-      const targetSpd = mustStop ? 0 : ai.cruiseSpeed;
-      ai.speed += (targetSpd - ai.speed) * Math.min(1, dt * (mustStop ? 7.5 : 3.5));
-      veh.braking = mustStop && ai.speed > 0.2;
-      veh.brakeLightMat.color.setHex(veh.braking ? 0xff2a22 : 0x6e1414);
+      const quakeStop = (this.quakeIntensity || 0) > 0.18;
+      const targetSpd = (mustStop || quakeStop) ? 0 : ai.cruiseSpeed;
+      ai.speed += (targetSpd - ai.speed) * Math.min(1, dt * ((mustStop || quakeStop) ? 7.5 : 3.5));
+      const hazardBlink = quakeStop && Math.floor(timeSec * 4) % 2 === 0;
+      veh.braking = (mustStop && ai.speed > 0.2) || hazardBlink;
+      veh.brakeLightMat.color.setHex(veh.braking ? (hazardBlink ? 0xffa61a : 0xff2a22) : 0x6e1414);
 
       ai.progress += (ai.speed * dt) / segLen;
 
@@ -296,14 +338,16 @@ export class TrafficAndPeds {
     // 2. Actualizar peatones cercanos
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
+      const qPanicked = (this.quakeIntensity || 0) > 0.18;
       p.timer -= dt;
       if (p.timer <= 0) {
         p.dirAngle += ((i % 2 === 0 ? 1 : -1) * 0.65);
         p.timer = 3.5 + (i % 4);
       }
 
-      const nx = p.x + Math.cos(p.dirAngle) * p.speed * dt;
-      const nz = p.z + Math.sin(p.dirAngle) * p.speed * dt;
+      const moveSpd = qPanicked ? 0 : p.speed;
+      const nx = p.x + Math.cos(p.dirAngle) * moveSpd * dt;
+      const nz = p.z + Math.sin(p.dirAngle) * moveSpd * dt;
 
       if (colliderGrid) {
         const res = colliderGrid.resolveCircle(nx, nz, 0.42);
@@ -333,14 +377,22 @@ export class TrafficAndPeds {
         p.z = rz;
       }
 
-      p.phase += dt * 5.8;
-      const swing = Math.sin(p.phase) * 0.42;
-      p.leftLeg.rotation.x = swing;
-      p.rightLeg.rotation.x = -swing;
-      p.leftArm.rotation.x = -swing * 0.7;
-      p.rightArm.rotation.x = swing * 0.7;
-
-      p.mesh.position.set(p.x, 0, p.z);
+      if (!qPanicked) {
+        p.phase += dt * 5.8;
+        const swing = Math.sin(p.phase) * 0.42;
+        p.leftLeg.rotation.x = swing;
+        p.rightLeg.rotation.x = -swing;
+        p.leftArm.rotation.x = -swing * 0.7;
+        p.rightArm.rotation.x = swing * 0.7;
+        p.mesh.position.set(p.x, 0, p.z);
+      } else {
+        // Durante sismo los NPCs se agachan brevemente en alerta
+        p.leftLeg.rotation.x = 0.4;
+        p.rightLeg.rotation.x = -0.3;
+        p.leftArm.rotation.x = -1.2;
+        p.rightArm.rotation.x = -1.2;
+        p.mesh.position.set(p.x, -0.22, p.z);
+      }
       p.mesh.rotation.y = Math.atan2(-Math.cos(p.dirAngle), -Math.sin(p.dirAngle));
     }
   }
