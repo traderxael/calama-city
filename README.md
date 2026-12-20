@@ -71,6 +71,7 @@ La escena solo contiene un GameObject con `ArranqueCalamaCity`. Al iniciar, ese 
 
 ```bash
 # Tests Web + Datos (corren también en GitHub Actions antes de publicar Pages)
+python -m pip install pillow  # dependencia de Tools/generar_datos_web.py
 python -m unittest discover -s tests -p "test_*.py" -v
 node --test tests/web/*.test.mjs
 
