@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Calama City — Auditoría Senior y Plan de Mejoras Priorizado</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23e07a38'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='18' font-family='sans-serif' font-weight='bold' fill='%23111'%3EC%3C/text%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --bg: #0f1318;
+      --surface: #161c24;
+      --surface-2: #1d2530;
+      --border: rgba(255, 255, 255, 0.1);
+      --border-copper: rgba(224, 122, 56, 0.45);
+      --copper: #e07a38;
+      --gold: #f5c242;
+      --cyan: #36d6ff;
+      --green: #38d39f;
+      --red: #ff6b6b;
+      --text: #f5f2eb;
+      --muted: #b0a99e;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 85% -10%, rgba(224, 122, 56, 0.16), transparent 40%),
+                  radial-gradient(circle at 10% 20%, rgba(54, 214, 255, 0.08), transparent 36%),
+                  var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.58;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: #ffd7b3;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: rgba(15, 19, 24, 0.9);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      color: var(--text);
+    }
+    .brand-badge {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+      background: var(--copper);
+      color: #111317;
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      font-weight: 900;
+    }
+    .nav-links {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .nav-links a { color: var(--muted); font-weight: 600; }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border-copper);
+      background: rgba(224, 122, 56, 0.14);
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary {
+      background: var(--copper);
+      color: #12151a;
+      border-color: transparent;
+    }
+    .btn:hover { filter: brightness(1.08); text-decoration: none; }
+
+    .container {
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    .hero {
+      padding: 28px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, rgba(22, 28, 36, 0.96), rgba(31, 25, 22, 0.92));
+      border: 1px solid var(--border-copper);
+      margin-bottom: 24px;
+    }
+    .hero-eyebrow {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--copper);
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .hero h1 {
+      margin: 0 0 10px;
+      font-size: clamp(26px, 4vw, 40px);
+      line-height: 1.15;
+    }
+    .hero p {
+      margin: 0 0 18px;
+      max-width: 78ch;
+      color: var(--muted);
+      font-size: 15.5px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    .metric-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .metric-val {
+      font-size: 26px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+      color: var(--gold);
+      line-height: 1.1;
+    }
+    .metric-label {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .metric-note {
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--cyan);
+      font-family: var(--mono);
+    }
+
+    .audit-banner {
+      background: rgba(54, 214, 255, 0.08);
+      border: 1px solid rgba(54, 214, 255, 0.35);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      margin-bottom: 30px;
+    }
+    .audit-banner h2 {
+      margin: 0 0 10px;
+      font-size: 17px;
+      color: var(--cyan);
+    }
+    .audit-list {
+      margin: 0;
+      padding-left: 18px;
+      display: grid;
+      gap: 6px;
+      font-size: 13.5px;
+    }
+
+    section { margin-bottom: 36px; }
+    .sec-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 10px;
+      margin-bottom: 18px;
+      flex-wrap: wrap;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+    .sec-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--copper);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card.done-card {
+      border-color: rgba(56, 211, 159, 0.45);
+      background: linear-gradient(180deg, rgba(56, 211, 159, 0.06), var(--surface));
+    }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .card h3 {
+      margin: 0;
+      font-size: 16.5px;
+      line-height: 1.3;
+    }
+    .badges {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .badge {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+    }
+    .b-alta { background: rgba(255, 107, 107, 0.16); color: #ff8f8f; border: 1px solid rgba(255, 107, 107, 0.4); }
+    .b-media { background: rgba(245, 194, 66, 0.15); color: var(--gold); border: 1px solid rgba(245, 194, 66, 0.4); }
+    .b-baja { background: rgba(176, 169, 158, 0.14); color: var(--muted); border: 1px solid rgba(176, 169, 158, 0.35); }
+    .b-done { background: rgba(56, 211, 159, 0.16); color: var(--green); border: 1px solid rgba(56, 211, 159, 0.45); }
+    .b-unity { background: rgba(155, 135, 245, 0.16); color: #c4b5fd; border: 1px solid rgba(155, 135, 245, 0.4); }
+    .b-web { background: rgba(54, 214, 255, 0.14); color: var(--cyan); border: 1px solid rgba(54, 214, 255, 0.35); }
+    .b-both { background: rgba(224, 122, 56, 0.16); color: #ffad76; border: 1px solid rgba(224, 122, 56, 0.4); }
+
+    .card p { margin: 0; font-size: 13.5px; color: #ddd7cc; }
+    .card .meta-label {
+      color: var(--copper);
+      font-weight: 700;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    .files-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .files-list code { font-size: 11.5px; }
+
+    /* Tabla interactiva de prioridades */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+      background: var(--surface);
+      padding: 12px 14px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+    }
+    .filter-bar input, .filter-bar select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 11px;
+      font-size: 13px;
+    }
+    .filter-bar input { flex: 1; min-width: 210px; }
+    .progress-wrap {
+      margin-left: auto;
+      font-size: 12.5px;
+      color: var(--green);
+      font-weight: 700;
+      font-family: var(--mono);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 820px;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 11px 12px;
+      border-bottom: 1px solid var(--border);
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-2);
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      position: sticky;
+      top: 0;
+    }
+    tbody tr:hover { background: rgba(255, 255, 255, 0.025); }
+    tbody tr.checked-row { opacity: 0.65; }
+    tbody tr.checked-row .row-title { text-decoration: line-through; }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+      margin-top: 32px;
+      font-size: 12.5px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">C</span>
+        <span>Calama City · Auditoría &amp; Roadmap</span>
+      </div>
+      <nav class="nav-links" aria-label="Secciones">
+        <a href="#jugabilidad">Jugabilidad</a>
+        <a href="#rendimiento">Rendimiento</a>
+        <a href="#arquitectura">Arquitectura</a>
+        <a href="#hud">HUD &amp; UX</a>
+        <a href="#docs">Docs &amp; CI</a>
+        <a href="#roadmap">Prioridades</a>
+      </nav>
+      <div style="display:flex; gap:8px;">
+        <a href="./index.html" class="btn btn-primary">Jugar Web 3D</a>
+        <a href="https://github.com/traderxael/calama-city" target="_blank" rel="noopener" class="btn">Repositorio</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="hero-eyebrow">Auditoría técnica verificada · Unity 6000.6.5f1 (Built-in RP) + Three.js</div>
+      <h1>Plan de Mejoras Priorizado — Calama City</h1>
+      <p>
+        Revisión senior basada en la lectura directa del código fuente (<code>Assets/Scripts/*.cs</code>,
+        <code>web/src/**/*.js</code>, <code>Tools/generar_datos_web.py</code>, <code>ProjectSettings/</code> y
+        <code>web/data/calama_map.json</code>). Todas las soluciones mantienen compatibilidad estricta con
+        <strong>Unity 6 Built-in RP</strong> y <strong>Web ES Modules sin bundler</strong>, priorizando herramientas gratuitas y sin dependencias pagadas.
+      </p>
+      <div class="hero-actions">
+        <a href="./index.html" class="btn btn-primary">Abrir ciudad jugable en vivo</a>
+        <a href="#roadmap" class="btn">Ir a tabla de prioridades</a>
+      </div>
+    </section>
+
+    <div class="metrics-grid" aria-label="Métricas reales verificadas">
+      <div class="metric-card">
+        <div class="metric-val">9.448</div>
+        <div class="metric-label">Edificaciones en JSON</div>
+        <div class="metric-note">1.177 OSM + 8.271 infill</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">3.005</div>
+        <div class="metric-label">Tramos viales reales</div>
+        <div class="metric-note">4.294 nodos · 11.231 aristas</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">209 / 651</div>
+        <div class="metric-label">Semáforos / Pasos cebra</div>
+        <div class="metric-note">16 hitos · 434 POIs</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">31 / 31</div>
+        <div class="metric-label">Tests Web verdes</div>
+        <div class="metric-note">25 base + 6 nuevos · 4 Py</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-val">16 + 7</div>
+        <div class="metric-label">Scripts Unity / Tests</div>
+        <div class="metric-note">6 EditMode · 1 PlayMode</div>
+      </div>
+    </div>
+
+    <div class="audit-banner">
+      <h2>Hallazgos concretos detectados en la auditoría de código (y estado)</h2>
+      <ul class="audit-list">
+        <li><strong>Desfase documental corregido:</strong> <code>README.md</code> y <code>web/index.html</code> reportaban 6.473 edificios y 309 POIs; <code>web/data/calama_map.json</code> contiene realmente <strong>9.448 edificaciones</strong>, <strong>434 POIs</strong> y <strong>16 nombres únicos de hitos</strong>.</li>
+        <li><strong>Descarga desperdiciada en Web (Corregido):</strong> <code>web/src/world/Landmarks3D.js</code> descargaba y parseaba <code>catedral_calama.glb</code> (17 KB) solo para asignar <code>userData.glbVerified = true</code> sin adjuntar la malla. Ahora solo corre bajo flag explícito.</li>
+        <li><strong>A* y minimapa Web (Corregido):</strong> <code>MapGPS.js</code> reconstruía 11.231 aristas y usaba barrido lineal O(N) en cada ruta, y redibujaba los 9.448 edificios 60 veces/s. Se agregó <strong>MinHeap binario</strong>, caché de adyacencia <code>WeakMap</code>, índice espacial y <em>dirty-check</em> en <code>HUD.js</code>.</li>
+        <li><strong>Tráfico IA Web (Corregido):</strong> <code>TrafficAndPeds.js</code> indexaba semáforos con doble bucle O(S×N) (~900k ops), reservaba <code>[...extraVehicles, ...this.vehicles]</code> cada frame y apilaba autos en luz roja. Se optimizó a O(S+N), cero allocations y <em>car-following</em> a 8.5 m.</li>
+        <li><strong>Física/Materiales Unity (Pendiente, sin Unity CLI en este entorno):</strong> <code>Materiales.cs</code> ignora el alpha en <code>colorVentana</code>/<code>colorVidrio</code> (shader <code>Standard</code> opaco) y nunca cachea materiales emisivos; <code>VehiculoController.cs</code> fija <code>rb.centerOfMass = (0, 0.2f, 0)</code> (alto, propenso a volcar); <code>ArranqueCalamaCity.cs</code> sobrescribe <code>QualitySettings.SetQualityLevel(1)</code> y carece de <code>EventSystem</code>; <code>PersonajeController.cs</code> nunca rota al jugador hacia el movimiento.</li>
+        <li><strong>CI Gate faltante (Corregido):</strong> <code>.github/workflows/pages.yml</code> publicaba <code>./web</code> sin correr pruebas. Ahora ejecuta <code>node --test tests/web/*.test.mjs</code> y <code>python -m unittest</code> antes de desplegar.</li>
+      </ul>
+    </div>
+
+    <!-- 1. JUGABILIDAD -->
+    <section id="jugabilidad">
+      <div class="sec-head">
+        <h2>1. Jugabilidad y Características Faltantes</h2>
+        <span class="sec-tag">Core Loop</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="card-top">
+            <h3>Peatones y tráfico con NavMesh (Unity)</h3>
+            <div class="badges"><span class="badge b-alta">Alta</span><span class="badge b-unity">Unity</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> La ciudad Unity se siente vacía sin transeúntes ni tráfico; es el mayor salto de inmersión declarado pendiente en <code>README.md</code> y <code>docs/ROADMAP.md</code>.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> Instalar <code>com.unity.ai.navigation</code> (gratuito oficial). Agregar dos <code>NavMeshSurface</code> generados al finalizar <code>CiudadManager.Start()</code> (<code>BuildNavMesh()</code> procedural): uno con área <em>Walkable</em> (aceras y Plaza 23 de Marzo, <code>agentRadius 0.35</code>) y otro con área <em>Road</em> (asfalto, costo preferente para coches). Definir <code>NavMeshObstacle</code> dinámicos en semáforos con <code>carving</code> ligero o un gestor de fases por intersección que alterne <code>agent.isStopped</code>. Los peatones cruzan por <code>OffMeshLink</code> / <code>NavMeshLink</code> solo cuando el cruce peatonal está en verde.</p>
+          <div class="files-list"><code>Packages/manifest.json</code><code>Assets/Scripts/CiudadManager.cs</code><code>Assets/Scripts/GeneradorCalles.cs</code><code>Nuevo: GestorTraficoNavMesh.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Audio procedural urbano y vehicular</h3>
+            <div class="badges"><span class="badge b-done">Web hecho</span><span class="badge b-alta">Alta</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Motor, frenado, claxon y viento del desierto multiplican la sensación de velocidad y presencia urbana sin requerir librerías ni MP3 pesados.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> En <strong>Web</strong> ya se implementó <code>AudioSystem.js</code> (Web Audio API: motor sawtooth+triangle filtrado por RPM, chirrido al frenar, claxon bitonal <code>H</code>, pasos, brisa de Atacama y campanilla de hitos) con botón mute y volumen. En <strong>Unity</strong>, crear un <code>AudioManager</code> con <code>AudioMixer</code> (grupos Master/SFX/Ambiente/Música), pool fijo de 8-12 <code>AudioSource</code> 3D con <code>spatialBlend = 1</code>, motor por pitch/volumen ligado a <code>VehiculoController.ObtenerVelocidadKmh()</code> y tope de voces simultáneas.</p>
+          <div class="files-list"><code>web/src/audio/AudioSystem.js</code><code>web/src/main.js</code><code>Assets/Audio/ (vacía)</code><code>Nuevo: AudioManager.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Guardado de partida JSON versionado</h3>
+            <div class="badges"><span class="badge b-done">Web hecho</span><span class="badge b-alta">Alta</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Permite explorar los 3.3 km reales de Calama en sesiones cortas sin perder posición, vehículo, preferencias gráficas ni hitos visitados.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> En <strong>Web</strong> ya se implementó <code>SaveSystem.js</code> sobre <code>localStorage</code> (<code>calama_city_save_v1</code>) con autoguardado cada 10 s, guardado al cerrar pestaña y recuperación ante JSON corrupto. En <strong>Unity</strong>, usar <code>JsonUtility</code> (sin paquetes externos) hacia <code>Application.persistentDataPath/save_v1.json</code> con DTO <code>[Serializable] EstadoPartida</code> (posición/rotación jugador y coche, vida, bandera <code>enVehiculo</code>, misiones, semilla y <code>version</code>), con escritura atómica (<code>.tmp</code> + reemplazo).</p>
+          <div class="files-list"><code>web/src/core/SaveSystem.js</code><code>Assets/Scripts/GameManager.cs</code><code>Assets/Scripts/PersonajeController.cs</code><code>Nuevo: SaveSystem.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Misiones y exploración de hitos urbanos</h3>
+            <div class="badges"><span class="badge b-done">Web hecho (explor.)</span><span class="badge b-media">Media</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Convierte el sandbox contemplativo en un juego con objetivos claros aprovechando la identidad real de Calama (minería, colectivos, hitos).</p>
+          <p><span class="meta-label">Implementación sugerida:</span> <strong>Fase 1 (activa en Web):</strong> <code>MissionSystem.js</code> rastrea el descubrimiento de los <strong>16 hitos reales</strong> con toast y chimes. <strong>Fase 2 (ambos):</strong> agregar tres bucles ligeros basados en el grafo A* y POIs reales: (a) <em>Reparto en camioneta minera</em> (Terminal / Mall → Hospital del Cobre / Codelco Norte con cronómetro y bono por no chocar), (b) <em>Ruta de colectivo urbano</em> (paradas secuenciales respetando semáforos), (c) <em>Contrarreloj nocturno</em> hacia Estadio Zorros del Desierto.</p>
+          <div class="files-list"><code>web/src/core/MissionSystem.js</code><code>web/src/ui/MapGPS.js</code><code>Nuevo: GestorMisiones.cs</code></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2. RENDIMIENTO -->
+    <section id="rendimiento">
+      <div class="sec-head">
+        <h2>2. Rendimiento y Optimización (objetivo GT 640 / Web fluida)</h2>
+        <span class="sec-tag">Frame Budget</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="card-top">
+            <h3>Unity: Static Batching, CombineMeshes y materiales</h3>
+            <div class="badges"><span class="badge b-alta">Alta</span><span class="badge b-unity">Unity</span></div>
+          </div>
+          <p><strong>Problema actual:</strong> En <code>GeneradorEdificios.cs</code> cada edificio genera 4 paredes, 1 techo y decenas de cubos ventana individuales sin marcar <code>Static</code> ni combinar mallas (cientos de draw calls para solo 20 edificios). Además <code>Materiales.cs</code> crea un material nuevo por cada farola emisiva (<code>!emisivo</code>) y deja <code>colorVentana</code>/<code>colorVidrio</code> en modo Opaque ignorando su alpha.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> Combinar las mallas estáticas por material en cada manzana con <code>Mesh.CombineMeshes</code> (o <code>StaticBatchingUtility.Combine</code>). Cachear también materiales emisivos con tupla <code>(Color, bool)</code> en <code>Materiales.cs</code>. Activar transparencia real (<code>_Mode = 3</code>) solo si es necesaria o usar color opaco reflexivo (más barato en GT 640).</p>
+          <div class="files-list"><code>Assets/Scripts/GeneradorEdificios.cs</code><code>Assets/Scripts/GeneradorCalles.cs</code><code>Assets/Scripts/Materiales.cs</code></div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Unity: LOD Group, Pooling, Occlusion Culling y WheelCollider</h3>
+            <div class="badges"><span class="badge b-media">Media</span><span class="badge b-unity">Unity</span></div>
+          </div>
+          <p><strong>Problema actual:</strong> Al escalar más manzanas, peatones o autos IA, instanciar/destruir NPCs provocará picos de GC; <code>VehiculoController.cs</code> tiene <code>centerOfMass.y = 0.2f</code> (demasiado alto para chasis de 1.5 m) y corre <code>AplicarAgarreLateral()</code> cada <code>FixedUpdate</code> copiando 4 structs <code>WheelFrictionCurve</code> incluso cuando no cambia el freno de mano.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> (1) Envolver NPCs/vehículos/partículas en <code>UnityEngine.Pool.ObjectPool&lt;T&gt;</code> nativo. (2) Añadir <code>LODGroup</code> en edificios complejos (LOD0 con ventanas; LOD1 caja simple; LOD2 culled) y hornear <strong>Occlusion Culling</strong> (Umbra ya incluido en <code>manifest.json</code>) sobre bloques <code>OccluderStatic</code>. (3) Bajar <code>centerOfMass.y</code> a <code>-0.15f</code>, cachear <code>WheelFrictionCurve</code> y actualizar <code>sidewaysFriction</code> solo cuando cambie el estado de freno de mano.</p>
+          <div class="files-list"><code>Assets/Scripts/VehiculoController.cs</code><code>Assets/Scripts/GeneradorCocheSimple.cs</code><code>Assets/Scripts/ArranqueCalamaCity.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Web: MinHeap A*, índice espacial y eliminar descargas muertas</h3>
+            <div class="badges"><span class="badge b-done">Implementado</span><span class="badge b-alta">Alta</span><span class="badge b-web">Web</span></div>
+          </div>
+          <p><strong>Problema corregido:</strong> <code>MapGPS.js</code> reconstruía el grafo de adyacencia (11.231 aristas) y escaneaba linealmente la cola abierta en cada consulta; el minimapa iteraba 9.448 edificios en cada frame; <code>TrafficAndPeds.js</code> corría O(S×N) al iniciar y creaba arrays en cada frame; <code>Landmarks3D.js</code> descargaba <code>catedral_calama.glb</code> para no usarlo.</p>
+          <p><span class="meta-label">Implementado:</span> <code>MinHeap</code> binario + caché <code>WeakMap</code> de adyacencia + grilla espacial de 300 m para render 2D + <em>dirty-check</em> de minimapa + hash espacial O(S+N) para semáforos + eliminación del array spread por frame + guard <code>_verifyGlb</code> para la catedral GLB.</p>
+          <div class="files-list"><code>web/src/ui/MapGPS.js</code><code>web/src/ui/HUD.js</code><code>web/src/entities/TrafficAndPeds.js</code><code>web/src/world/Landmarks3D.js</code></div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Web: InstancedMesh de vehículos/peatones, LOD chunks y compresión OSM</h3>
+            <div class="badges"><span class="badge b-media">Media</span><span class="badge b-web">Web</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Actualmente <code>web/data/calama_map.json</code> pesa <strong>1.7 MB sin comprimir</strong> y los chunks de azoteas en <code>main.js</code> usan <code>chunkSize * 2 = 1.900 m</code>, haciendo el frustum culling muy grueso. Los autos/peatones lejanos simplemente se ocultan a 145 m / 95 m.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> (1) Bajar <code>chunkSize</code> a <code>450-550 m</code> y añadir versión LOD1 (sin parapetos ni detalles menores) vía <code>THREE.LOD</code> por cuadrante. (2) Usar <strong>Texture Atlas</strong> combinando las 3 fachadas (256×256) y azotea (128×128) en un atlas 512×512 único para fusionar las 3 mallas de fachada por chunk en 1 sola (reduciendo ~60% los draw calls de edificios). (3) Instanciar carrocerías lejanas de tráfico IA con <code>InstancedMesh</code>. (4) Cuantizar coordenadas a enteros en decímetros (<code>Math.round(x*10)</code>) y dividir <code>calama_map.json</code> en <em>core</em> + <em>chunks periféricos</em> cargados con <code>fetch()</code> asíncrono tras el primer frame.</p>
+          <div class="files-list"><code>web/src/world/BuildingMesh.js</code><code>web/src/world/ProceduralTextures.js</code><code>web/data/calama_map.json</code><code>Tools/generar_datos_web.py</code></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. ARQUITECTURA -->
+    <section id="arquitectura">
+      <div class="sec-head">
+        <h2>3. Calidad de Código y Arquitectura</h2>
+        <span class="sec-tag">Mantenibilidad</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="card-top">
+            <h3>Modularización Unity con ScriptableObjects y MVC ligero</h3>
+            <div class="badges"><span class="badge b-media">Media</span><span class="badge b-unity">Unity</span></div>
+          </div>
+          <p><strong>Problema actual:</strong> <code>ArranqueCalamaCity.cs</code> (353 líneas) concentra configuración de render, entorno, ciudad, jugador, coche, cámara y construcción manual del HUD en una sola clase monolítica. Los parámetros de vehículo, paleta y generación están dispersos en campos públicos.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> Reorganizar <code>Assets/Scripts/</code> en subcarpetas por dominio (<code>Core/</code>, <code>World/</code>, <code>Vehicles/</code>, <code>AI/</code>, <code>UI/</code>, <code>Audio/</code>, <code>Data/</code>). Extraer <code>ScriptableObject</code> gratuitos para <code>ConfiguracionVehiculo</code> (torque, suspensión, agarre), <code>PaletaCiudad</code> y <code>ConfiguracionCiudad</code>. Separar estado/lógica de vehículo y HUD mediante eventos C# (<code>event Action&lt;float&gt; OnVelocidadCambiada</code>) evitando polling en <code>Update()</code>.</p>
+          <div class="files-list"><code>Assets/Scripts/ArranqueCalamaCity.cs</code><code>Assets/Scripts/VehiculoController.cs</code><code>Assets/Scripts/HUDVehiculo.cs</code></div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Fuente única de verdad OSM entre Web y Unity</h3>
+            <div class="badges"><span class="badge b-alta">Alta</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Problema actual:</strong> La versión Web usa el mapa real de OpenStreetMap (<code>calama_map.json</code>, 9.448 edificios), mientras Unity sigue generando una calle recta y 20 edificios aleatorios (<code>GeneradorCalles.cs</code>, <code>GeneradorEdificios.cs</code>). Incluso dentro de Web se duplican constantes de origen (<code>ORIGIN_LAT/LON</code> en <code>generar_datos_web.py</code> y <code>MapGPS.js</code>) y la construcción del grafo <code>adj</code> entre <code>TrafficAndPeds.js</code> y <code>MapGPS.js</code>.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> (1) Compartir un módulo ES <code>web/src/core/RoadGraph.js</code> consumido por <code>MapGPS.js</code> y <code>TrafficAndPeds.js</code> (una sola definición de adyacencia y consulta de nodos cercanos). (2) Crear un importador Unity en <code>Assets/Editor/ImportadorCalamaOSM.cs</code> que lea el mismo <code>web/data/calama_map.json</code> (ya incluido en el repo) vía <code>JsonUtility</code>/parser ligero para generar calles, hitos y manzanas reales en Unity 6 con cero duplicación de lógica cartográfica.</p>
+          <div class="files-list"><code>Tools/generar_datos_web.py</code><code>web/src/ui/MapGPS.js</code><code>web/src/entities/TrafficAndPeds.js</code><code>Nuevo: ImportadorCalamaOSM.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Cobertura de pruebas automatizadas ampliada</h3>
+            <div class="badges"><span class="badge b-done">Parcial Web hecho</span><span class="badge b-media">Media</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Garantiza que cambios en tráfico IA, GPS A*, colisiones y guardado no rompan invariantes silenciosamente.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> En <strong>Web</strong> se agregaron 6 tests en <code>tests/web/improvements.test.mjs</code> (MinHeap/caché A*, índice espacial 2D en dataset completo, <em>car-following</em> tras semáforo rojo, <code>SaveSystem</code> + corrupción JSON, <code>MissionSystem</code> y no-op de <code>AudioSystem</code>). Pendiente: tests de integración de rutas largas/desconectadas en <code>MapGPS</code>, tests de simulación peatonal y en <strong>Unity</strong> agregar EditMode tests para <code>Materiales</code> (alpha/caché emisivo), <code>SaveSystem</code> y <code>GestorMisiones</code> + PlayMode test de entrada/salida de coche y pausa.</p>
+          <div class="files-list"><code>tests/web/improvements.test.mjs</code><code>Assets/Tests/EditMode/CalamaCityTests.cs</code><code>Assets/Tests/PlayMode/CochePlayModeTests.cs</code></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. HUD Y UX -->
+    <section id="hud">
+      <div class="sec-head">
+        <h2>4. Interfaz de Usuario (HUD) y Experiencia</h2>
+        <span class="sec-tag">UX &amp; Accesibilidad</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card">
+          <div class="card-top">
+            <h3>Unity: EventSystem, brújula, iconos de misión y mapa claro</h3>
+            <div class="badges"><span class="badge b-alta">Alta</span><span class="badge b-unity">Unity</span></div>
+          </div>
+          <p><strong>Problema actual:</strong> <code>ArranqueCalamaCity.cs</code> crea un <code>Canvas</code> overlay sin <code>EventSystem</code> (impidiendo botones interactivos en el menú de pausa), el <code>Minimapa.cs</code> solo dibuja un cuadrado negro con el icono del jugador (sin calles, sin coche, sin hitos) y no hay brújula ni indicador de objetivo.</p>
+          <p><span class="meta-label">Implementación sugerida:</span> Añadir <code>EventSystem</code> + <code>StandaloneInputModule</code> (compatible con Input Manager clásico <code>activeInputHandler: 0</code>). Añadir botones reales en pausa (Reanudar, Guardar, Ajustes de audio/calidad, Salir). Ampliar <code>Minimapa.cs</code> con iconos separados (jugador, vehículo estacionado, destino/misión) sobre una <code>RenderTexture</code> ortográfica ligera o textura vectorial pre-renderizada, más una cinta de brújula superior (N/E/S/O) y un panel de objetivo activo.</p>
+          <div class="files-list"><code>Assets/Scripts/ArranqueCalamaCity.cs</code><code>Assets/Scripts/Minimapa.cs</code><code>Assets/Scripts/HUDVehiculo.cs</code><code>Assets/Scripts/PersonajeController.cs</code></div>
+        </article>
+
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>Web: controles táctiles robustos, mapa móvil y atajos configurables</h3>
+            <div class="badges"><span class="badge b-done">Parcial hecho</span><span class="badge b-media">Media</span><span class="badge b-web">Web</span></div>
+          </div>
+          <p><strong>Problema detectado:</strong> Los botones táctiles carecían de <code>touchcancel</code>/<code>mouseleave</code> (causando teclas pegadas en móvil), faltaban botones táctiles de saltar/freno y claxon, no había <code>touch-action: none</code> ni paneo táctil en el mapa GPS, y las teclas están codificadas fijas en <code>main.js</code>.</p>
+          <p><span class="meta-label">Implementado y siguiente paso:</span> Ya se agregaron <code>touchcancel</code>, <code>mouseleave</code>, <code>touch-action: none</code>, etiquetas <code>aria-label</code>, botones <code>Saltar / Freno</code> y <code>Claxon (H)</code>, y paneo táctil en <code>#fullmap-canvas</code>. Siguiente iteración: gesto <em>pinch-to-zoom</em> en el mapa, rotación táctil de cámara arrastrando el canvas 3D y un remapeador de teclas guardado en <code>SaveSystem</code> (<code>InputConfig</code>).</p>
+          <div class="files-list"><code>web/index.html</code><code>web/styles.css</code><code>web/src/ui/HUD.js</code><code>web/src/main.js</code></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 5. DOCS Y CI -->
+    <section id="docs">
+      <div class="sec-head">
+        <h2>5. Documentación y Mantenibilidad</h2>
+        <span class="sec-tag">DX &amp; CI</span>
+      </div>
+      <div class="cards-grid">
+        <article class="card done-card">
+          <div class="card-top">
+            <h3>README actualizado y CI gate antes de GitHub Pages</h3>
+            <div class="badges"><span class="badge b-done">Implementado</span><span class="badge b-alta">Alta</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> Evita publicar regresiones silenciosas a GitHub Pages y da contexto exacto a cualquier contribuyente sobre métricas, arquitectura y pruebas.</p>
+          <p><span class="meta-label">Implementado:</span> <code>README.md</code> corregido con los conteos reales (9.448 edificios, 434 POIs, 16 hitos), enlace al juego y a este plan interactivo, tabla comparativa de controles Unity vs Web, sección de <strong>Arquitectura técnica</strong> y <strong>Guía de contribución</strong>. <code>.github/workflows/pages.yml</code> ahora ejecuta <code>node --test tests/web/*.test.mjs</code> y <code>python -m unittest</code> antes de subir el artefacto.</p>
+          <div class="files-list"><code>README.md</code><code>.github/workflows/pages.yml</code><code>web/plan-mejoras.html</code></div>
+        </article>
+
+        <article class="card">
+          <div class="card-top">
+            <h3>Gobernanza de ROADMAP, PLAN y CI de Unity</h3>
+            <div class="badges"><span class="badge b-baja">Baja</span><span class="badge b-both">Ambos</span></div>
+          </div>
+          <p><strong>Por qué importa:</strong> <code>PLAN.md</code> y <code>DESIGN.md</code> quedaron rezagados (aún mencionan "sin escenas" o no describen la carpeta <code>web/</code> ni <code>calama_map.json</code>).</p>
+          <p><span class="meta-label">Implementación sugerida:</span> Definir un único <code>ROADMAP</code> canónico (vinculando PRs/commits con IDs) y archivar los snapshots históricos de <code>PLAN.md</code>. Añadir un script <code>Tools/verificar_docs.py</code> en CI que valide que los conteos en <code>README.md</code> y <code>web/index.html</code> coincidan con <code>calama_map.json</code>, y un workflow opcional con <code>game-ci/unity-test-runner</code> (sin costo para repos públicos) para correr EditMode/PlayMode cuando haya licencia activada.</p>
+          <div class="files-list"><code>PLAN.md</code><code>DESIGN.md</code><code>docs/ROADMAP.md</code><code>Nuevo: Tools/verificar_docs.py</code></div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 6. TABLA DE PRIORIDADES -->
+    <section id="roadmap">
+      <div class="sec-head">
+        <h2>6. Hoja de Ruta Priorizada</h2>
+        <span class="sec-tag">Interactiva</span>
+      </div>
+
+      <div class="filter-bar">
+        <input id="search-roadmap" type="search" placeholder="Filtrar mejora, archivo o sistema..." aria-label="Filtrar mejoras" />
+        <select id="filter-prio" aria-label="Filtrar por prioridad">
+          <option value="all">Prioridad: Todas</option>
+          <option value="Alta">Alta</option>
+          <option value="Media">Media</option>
+          <option value="Baja">Baja</option>
+        </select>
+        <select id="filter-plat" aria-label="Filtrar por plataforma">
+          <option value="all">Plataforma: Todas</option>
+          <option value="Unity">Unity</option>
+          <option value="Web">Web</option>
+          <option value="Ambos">Ambos</option>
+        </select>
+        <select id="filter-status" aria-label="Filtrar por estado">
+          <option value="all">Estado: Todos</option>
+          <option value="Hecho">Implementado</option>
+          <option value="Pendiente">Pendiente</option>
+        </select>
+        <span id="roadmap-progress" class="progress-wrap">0/0 marcadas</span>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>✓</th>
+              <th>Orden</th>
+              <th>Mejora</th>
+              <th>Plataforma</th>
+              <th>Prioridad</th>
+              <th>Esfuerzo</th>
+              <th>Impacto</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody id="roadmap-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>Calama City · Auditoría basada en código real del repositorio <code>traderxael/calama-city</code></span>
+      <span>Checklist local guardado en <code>localStorage</code> · <a href="./index.html">Volver al juego 3D</a></span>
+    </footer>
+  </main>
+
+  <script>
+    const ROADMAP_ITEMS = [
+      { order: 1, id: 'docs-ci', title: 'Corregir métricas reales en README/HTML + CI gate de tests en GitHub Pages', plat: 'Ambos', prio: 'Alta', effort: 'Bajo', impact: 'Alto', status: 'Hecho', files: 'README.md, .github/workflows/pages.yml' },
+      { order: 2, id: 'web-perf-gps', title: 'A* con MinHeap binario, caché de adyacencia WeakMap e índice espacial en minimapa + quitar descarga muerta GLB', plat: 'Web', prio: 'Alta', effort: 'Bajo', impact: 'Alto', status: 'Hecho', files: 'MapGPS.js, HUD.js, Landmarks3D.js' },
+      { order: 3, id: 'web-traffic-fix', title: 'Tráfico IA O(S+N), cero alloc por frame y car-following a 8.5 m tras semáforo', plat: 'Web', prio: 'Alta', effort: 'Bajo', impact: 'Alto', status: 'Hecho', files: 'TrafficAndPeds.js' },
+      { order: 4, id: 'web-audio-save', title: 'Audio procedural Web Audio (motor/freno/claxon/pasos/brisa) + guardado localStorage v1 + exploración 16 hitos', plat: 'Web', prio: 'Alta', effort: 'Medio', impact: 'Alto', status: 'Hecho', files: 'AudioSystem.js, SaveSystem.js, MissionSystem.js' },
+      { order: 5, id: 'web-touch-fix', title: 'Hardening táctil móvil (touchcancel, touch-action, Saltar/Freno, Claxon, paneo mapa, ARIA)', plat: 'Web', prio: 'Alta', effort: 'Bajo', impact: 'Medio', status: 'Hecho', files: 'web/index.html, styles.css, HUD.js, main.js' },
+      { order: 6, id: 'unity-fixes', title: 'Unity quick-fixes: EventSystem en HUD, centerOfMass.y=-0.15f, cache emisivos, rotación del personaje y alpha vidrio', plat: 'Unity', prio: 'Alta', effort: 'Bajo', impact: 'Alto', status: 'Pendiente', files: 'ArranqueCalamaCity.cs, Materiales.cs, VehiculoController.cs, PersonajeController.cs' },
+      { order: 7, id: 'unity-batching', title: 'Static Batching / Mesh.CombineMeshes en GeneradorEdificios y GeneradorCalles', plat: 'Unity', prio: 'Alta', effort: 'Medio', impact: 'Alto', status: 'Pendiente', files: 'GeneradorEdificios.cs, GeneradorCalles.cs' },
+      { order: 8, id: 'unity-audio', title: 'AudioManager + AudioMixer + pool de AudioSource 3D ligado a RPM y ambiente', plat: 'Unity', prio: 'Alta', effort: 'Medio', impact: 'Alto', status: 'Pendiente', files: 'AudioManager.cs, VehiculoController.cs' },
+      { order: 9, id: 'unity-save', title: 'SaveSystem JSON versionado con JsonUtility en persistentDataPath', plat: 'Unity', prio: 'Alta', effort: 'Bajo', impact: 'Medio', status: 'Pendiente', files: 'SaveSystem.cs, GameManager.cs' },
+      { order: 10, id: 'unity-hud', title: 'Minimapa Unity con calles/coche/hitos, brújula, botones pausa e indicador de misión', plat: 'Unity', prio: 'Alta', effort: 'Medio', impact: 'Alto', status: 'Pendiente', files: 'Minimapa.cs, HUDVehiculo.cs, ArranqueCalamaCity.cs' },
+      { order: 11, id: 'unity-navmesh', title: 'Peatones y tráfico procedural con com.unity.ai.navigation (NavMeshSurface + semáforos)', plat: 'Unity', prio: 'Alta', effort: 'Alto', impact: 'Alto', status: 'Pendiente', files: 'manifest.json, CiudadManager.cs, GestorTraficoNavMesh.cs' },
+      { order: 12, id: 'shared-osm', title: 'Unificar grafo vial ES (RoadGraph.js) e importador OSM en Editor Unity desde calama_map.json', plat: 'Ambos', prio: 'Media', effort: 'Alto', impact: 'Alto', status: 'Pendiente', files: 'RoadGraph.js, ImportadorCalamaOSM.cs' },
+      { order: 13, id: 'web-atlas-lod', title: 'Texture atlas 512x512 en fachadas + chunkSize 450m + LOD1 y cuantización/carga async JSON', plat: 'Web', prio: 'Media', effort: 'Medio', impact: 'Alto', status: 'Pendiente', files: 'BuildingMesh.js, ProceduralTextures.js, generar_datos_web.py' },
+      { order: 14, id: 'unity-lod-occ', title: 'ObjectPool para NPCs, LODGroup en edificios y Occlusion Culling horneado', plat: 'Unity', prio: 'Media', effort: 'Medio', impact: 'Medio', status: 'Pendiente', files: 'GeneradorEdificios.cs, GestorTraficoNavMesh.cs' },
+      { order: 15, id: 'unity-so-mvc', title: 'Refactorización modular con ScriptableObjects (vehículos/paletas) y eventos C# en HUD', plat: 'Unity', prio: 'Media', effort: 'Medio', impact: 'Medio', status: 'Pendiente', files: 'ArranqueCalamaCity.cs, ConfiguracionVehiculo.cs' },
+      { order: 16, id: 'missions-phase2', title: 'Misiones dinámicas (reparto minero, ruta colectivo, contrarreloj nocturno)', plat: 'Ambos', prio: 'Media', effort: 'Medio', impact: 'Alto', status: 'Pendiente', files: 'MissionSystem.js, GestorMisiones.cs' },
+      { order: 17, id: 'web-controls-cfg', title: 'Pinch-to-zoom, órbita táctil 3D y atajos de teclado configurables', plat: 'Web', prio: 'Media', effort: 'Bajo', impact: 'Medio', status: 'Pendiente', files: 'HUD.js, main.js, SaveSystem.js' },
+      { order: 18, id: 'docs-unity-ci', title: 'Check automático de métricas docs vs JSON + consolidar DESIGN/PLAN/ROADMAP + GameCI opcional', plat: 'Ambos', prio: 'Baja', effort: 'Bajo', impact: 'Medio', status: 'Pendiente', files: 'PLAN.md, DESIGN.md, docs/ROADMAP.md, verificar_docs.py' },
+    ];
+
+    const STORE_KEY = 'calama_city_roadmap_checks_v1';
+    let checkedSet;
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || '[]');
+      checkedSet = new Set(Array.isArray(saved) ? saved : []);
+    } catch {
+      checkedSet = new Set();
+    }
+    for (const item of ROADMAP_ITEMS) {
+      if (item.status === 'Hecho' && !localStorage.getItem(STORE_KEY)) checkedSet.add(item.id);
+    }
+
+    const tbody = document.getElementById('roadmap-tbody');
+    const searchEl = document.getElementById('search-roadmap');
+    const prioEl = document.getElementById('filter-prio');
+    const platEl = document.getElementById('filter-plat');
+    const statusEl = document.getElementById('filter-status');
+    const progEl = document.getElementById('roadmap-progress');
+
+    function saveChecks() {
+      try { localStorage.setItem(STORE_KEY, JSON.stringify([...checkedSet])); } catch {}
+    }
+
+    function prioBadge(p) {
+      const cls = p === 'Alta' ? 'b-alta' : (p === 'Media' ? 'b-media' : 'b-baja');
+      return `<span class="badge ${cls}">${p}</span>`;
+    }
+    function platBadge(p) {
+      const cls = p === 'Unity' ? 'b-unity' : (p === 'Web' ? 'b-web' : 'b-both');
+      return `<span class="badge ${cls}">${p}</span>`;
+    }
+
+    function renderTable() {
+      const q = (searchEl.value || '').trim().toLowerCase();
+      const prio = prioEl.value;
+      const plat = platEl.value;
+      const st = statusEl.value;
+
+      const filtered = ROADMAP_ITEMS.filter((it) => {
+        if (prio !== 'all' && it.prio !== prio) return false;
+        if (plat !== 'all' && it.plat !== plat) return false;
+        if (st !== 'all' && it.status !== st) return false;
+        if (q && !(it.title.toLowerCase().includes(q) || it.files.toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      tbody.innerHTML = '';
+      for (const it of filtered) {
+        const tr = document.createElement('tr');
+        const isChecked = checkedSet.has(it.id);
+        if (isChecked) tr.className = 'checked-row';
+
+        const tdChk = document.createElement('td');
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = isChecked;
+        cb.setAttribute('aria-label', `Marcar ${it.title}`);
+        cb.addEventListener('change', () => {
+          if (cb.checked) checkedSet.add(it.id); else checkedSet.delete(it.id);
+          saveChecks();
+          renderTable();
+        });
+        tdChk.appendChild(cb);
+
+        const tdOrd = document.createElement('td');
+        tdOrd.style.fontFamily = 'var(--mono)';
+        tdOrd.textContent = String(it.order).padStart(2, '0');
+
+        const tdTitle = document.createElement('td');
+        tdTitle.innerHTML = `<div class="row-title"><strong>${it.title}</strong></div><div style="margin-top:4px;font-size:11.5px;color:var(--muted);font-family:var(--mono)">${it.files}</div>`;
+
+        const tdPlat = document.createElement('td');
+        tdPlat.innerHTML = platBadge(it.plat);
+
+        const tdPrio = document.createElement('td');
+        tdPrio.innerHTML = prioBadge(it.prio);
+
+        const tdEff = document.createElement('td');
+        tdEff.textContent = it.effort;
+
+        const tdImp = document.createElement('td');
+        tdImp.textContent = it.impact;
+
+        const tdSt = document.createElement('td');
+        tdSt.innerHTML = it.status === 'Hecho'
+          ? '<span class="badge b-done">Implementado</span>'
+          : '<span class="badge b-baja">Pendiente</span>';
+
+        tr.append(tdChk, tdOrd, tdTitle, tdPlat, tdPrio, tdEff, tdImp, tdSt);
+        tbody.appendChild(tr);
+      }
+
+      const doneTotal = ROADMAP_ITEMS.filter((i) => checkedSet.has(i.id)).length;
+      progEl.textContent = `${doneTotal}/${ROADMAP_ITEMS.length} marcadas`;
+    }
+
+    searchEl.addEventListener('input', renderTable);
+    prioEl.addEventListener('change', renderTable);
+    platEl.addEventListener('change', renderTable);
+    statusEl.addEventListener('change', renderTable);
+    renderTable();
+  </script>
+</body>
+</html>

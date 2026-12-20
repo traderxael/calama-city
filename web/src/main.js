@@ -7,6 +7,9 @@ import { TrafficAndPeds } from './entities/TrafficAndPeds.js';
 import { ThirdPersonCamera } from './entities/ThirdPersonCamera.js';
 import { MapGPSController } from './ui/MapGPS.js';
 import { HUDController } from './ui/HUD.js';
+import { AudioSystem } from './audio/AudioSystem.js';
+import { loadGameState, saveGameState, clearGameState } from './core/SaveSystem.js';
+import { MissionSystem } from './core/MissionSystem.js';
 
 const TIME_PRESETS = [
   {
@@ -94,8 +97,11 @@ async function initCalamaCity() {
     });
     scene.add(world.root);
 
+    const saved = loadGameState();
+
     // Iluminación inicial del desierto de Atacama
     let timeIdx = 0;
+    let currentQuality = saved?.quality || 'medium';
     const applyTimePreset = (idx) => {
       timeIdx = ((idx % TIME_PRESETS.length) + TIME_PRESETS.length) % TIME_PRESETS.length;
       const p = TIME_PRESETS[timeIdx];
@@ -110,16 +116,31 @@ async function initCalamaCity() {
       if (world.propsCtrl?.lampHeadMat) {
         world.propsCtrl.lampHeadMat.color.setHex(p.lampHex);
       }
+      const timeBtn = document.getElementById('btn-time');
+      if (timeBtn) timeBtn.textContent = `Luz: ${p.label}`;
       return p.label;
     };
-    applyTimePreset(0);
+    applyTimePreset(saved?.timeIdx ?? 0);
 
-    // Posición inicial en el borde oriental de Plaza 23 de Marzo mirando directo al Odeón y la Catedral San Juan Bautista
-    const startPos = world.colliderGrid.resolveCircle(21.5, 9.5, 0.8);
+    // Audio procedural (Web Audio API) y progreso de hitos reales
+    const audio = new AudioSystem({
+      muted: saved?.audio?.muted ?? false,
+      volume: saved?.audio?.volume ?? 0.6,
+    });
+    const missions = new MissionSystem(mapData.landmarks || [], {
+      discoverRadius: 60,
+      initialDiscovered: saved?.discoveredLandmarks || [],
+    });
+
+    // Posición inicial en el borde oriental de Plaza 23 de Marzo (o restaurada de localStorage)
+    const defaultStart = world.colliderGrid.resolveCircle(21.5, 9.5, 0.8);
+    const startX = saved?.player?.x ?? defaultStart.x;
+    const startZ = saved?.player?.z ?? defaultStart.z;
+    const startPos = world.colliderGrid.resolveCircle(startX, startZ, 0.8);
     const player = new PlayerController(THREE, {
       x: startPos.x,
       z: startPos.z,
-      yaw: 1.25,
+      yaw: saved?.player?.yaw ?? 1.25,
     });
     scene.add(player.mesh);
 
@@ -152,8 +173,18 @@ async function initCalamaCity() {
     camCtrl.yaw = player.yaw;
 
     const gpsCtrl = new MapGPSController(mapData, { useOnlineTiles: false });
+    if (saved?.gpsDestination) {
+      gpsCtrl.setDestination(
+        saved.gpsDestination.x,
+        saved.gpsDestination.z,
+        saved.gpsDestination.label,
+        player.x,
+        player.z
+      );
+    }
 
     const applyQuality = (level) => {
+      currentQuality = level;
       if (level === 'low') {
         renderer.setPixelRatio(1.0);
         camera.far = 2600;
@@ -166,7 +197,10 @@ async function initCalamaCity() {
         camera.far = 4800;
       }
       camera.updateProjectionMatrix();
+      const qSel = document.getElementById('select-quality');
+      if (qSel && qSel.value !== level) qSel.value = level;
     };
+    applyQuality(currentQuality);
 
     const getActiveFocus = () => {
       if (player.inVehicle) {
@@ -193,10 +227,52 @@ async function initCalamaCity() {
       };
     };
 
+    const persistNow = () => {
+      const focus = getActiveFocus();
+      return saveGameState({
+        player: {
+          x: focus.x,
+          z: focus.z,
+          yaw: focus.yaw,
+          inVehicleVariant: focus.vehicle ? focus.vehicle.variant : null,
+        },
+        timeIdx,
+        quality: currentQuality,
+        audio: { muted: audio.muted, volume: audio.volume },
+        gpsDestination: gpsCtrl.destination,
+        discoveredLandmarks: missions.getDiscoveredList(),
+      });
+    };
+
     const hud = new HUDController(document, mapData, gpsCtrl, {
       onCycleTime: () => applyTimePreset(timeIdx + 1),
       onCycleCamera: () => camCtrl.cyclePreset(),
       onChangeQuality: (q) => applyQuality(q),
+      onToggleMute: () => {
+        audio.unlock();
+        audio.resumeIfSuspended();
+        const m = audio.toggleMute();
+        persistNow();
+        return m;
+      },
+      onChangeVolume: (v) => {
+        audio.unlock();
+        audio.resumeIfSuspended();
+        audio.setVolume(v);
+      },
+      onSaveGame: () => persistNow(),
+      onResetSave: () => {
+        clearGameState();
+        missions.reset();
+        gpsCtrl.clearDestination();
+        hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+        const resetPos = world.colliderGrid.resolveCircle(21.5, 9.5, 0.8);
+        if (player.inVehicle) player.exitVehicle(world.colliderGrid);
+        player.teleportTo(resetPos.x, resetPos.z, world.colliderGrid);
+        player.yaw = 1.25;
+        player._syncTransform();
+        camCtrl.yaw = 1.25;
+      },
       getPlayerState: () => getActiveFocus(),
       onTeleport: (tx, tz) => {
         // Ubicar en un punto despejado frente al hito y orientar jugador + cámara directo hacia (tx, tz)
@@ -213,6 +289,17 @@ async function initCalamaCity() {
         camCtrl.yaw = lookYaw;
       },
     });
+    hud.setAudioUI(audio.muted, audio.volume);
+    hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+
+    // Desbloquear Web Audio tras la primera interacción del usuario
+    const unlockAudioOnce = () => {
+      audio.unlock();
+      audio.resumeIfSuspended();
+    };
+    window.addEventListener('pointerdown', unlockAudioOnce, { once: true });
+    window.addEventListener('keydown', unlockAudioOnce, { once: true });
+    window.addEventListener('beforeunload', () => persistNow());
 
     // Controles de teclado, ratón y botones táctiles
     const keys = new Set();
@@ -246,6 +333,8 @@ async function initCalamaCity() {
         const lbl = applyTimePreset(timeIdx + 1);
         const btn = document.getElementById('btn-time');
         if (btn) btn.textContent = `Luz: ${lbl}`;
+      } else if (e.code === 'KeyH') {
+        audio.playHorn();
       } else if (e.code === 'Escape') {
         if (hud.mapOpen) hud.toggleMap(false);
         else hud.togglePause();
@@ -278,22 +367,26 @@ async function initCalamaCity() {
       draggingLook = false;
     });
 
-    // Botones táctiles en móvil
+    // Botones táctiles en móvil (con touchcancel y mouseleave para evitar teclas pegadas)
     const bindHoldBtn = (id, onDown, onUp) => {
       const el = document.getElementById(id);
       if (!el) return;
-      const start = (ev) => { ev.preventDefault(); onDown(); };
-      const end = (ev) => { ev.preventDefault(); onUp(); };
+      const start = (ev) => { ev.preventDefault(); unlockAudioOnce(); onDown(); };
+      const end = (ev) => { if (ev.cancelable) ev.preventDefault(); onUp(); };
       el.addEventListener('touchstart', start, { passive: false });
       el.addEventListener('touchend', end, { passive: false });
+      el.addEventListener('touchcancel', end, { passive: false });
       el.addEventListener('mousedown', onDown);
       el.addEventListener('mouseup', onUp);
+      el.addEventListener('mouseleave', onUp);
     };
     bindHoldBtn('touch-up', () => { touchInput.forward = 1; }, () => { touchInput.forward = 0; });
     bindHoldBtn('touch-down', () => { touchInput.forward = -1; }, () => { touchInput.forward = 0; });
     bindHoldBtn('touch-left', () => { touchInput.right = -1; }, () => { touchInput.right = 0; });
     bindHoldBtn('touch-right', () => { touchInput.right = 1; }, () => { touchInput.right = 0; });
-    document.getElementById('touch-car')?.addEventListener('click', () => tryToggleVehicle());
+    bindHoldBtn('touch-action', () => { touchInput.jump = true; }, () => { touchInput.jump = false; });
+    document.getElementById('touch-car')?.addEventListener('click', () => { unlockAudioOnce(); tryToggleVehicle(); });
+    document.getElementById('touch-horn')?.addEventListener('click', () => { unlockAudioOnce(); audio.playHorn(); });
 
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -310,6 +403,7 @@ async function initCalamaCity() {
     let fpsAccum = 0;
     let currentStreet = 'Plaza 23 de Marzo';
     let streetTimer = 0;
+    let saveTimer = 10;
     let perfText = '';
 
     // Exponer handle de inspección para verificación y depuración
@@ -324,8 +418,11 @@ async function initCalamaCity() {
       traffic,
       gpsCtrl,
       hud,
+      audio,
+      missions,
       applyTimePreset,
       tryToggleVehicle,
+      persistNow,
       getStats: () => ({
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
@@ -333,6 +430,8 @@ async function initCalamaCity() {
         z: getActiveFocus().z,
         street: currentStreet,
         inVehicle: Boolean(player.inVehicle),
+        discovered: missions.discoveredCount,
+        totalLandmarks: missions.totalCount,
       }),
     };
 
@@ -351,7 +450,7 @@ async function initCalamaCity() {
         const right = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0)
                     - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0)
                     + touchInput.right;
-        const space = keys.has('Space');
+        const space = keys.has('Space') || touchInput.jump;
         const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
 
         if (player.inVehicle) {
@@ -381,6 +480,27 @@ async function initCalamaCity() {
         world.propsCtrl.updateSignalPhase(elapsedSec);
         traffic.update(dt, focus.x, focus.z, elapsedSec, world.colliderGrid);
         camCtrl.update(dt, focus);
+        audio.update(dt, {
+          inVehicle: focus.inVehicle,
+          speed: focus.speed,
+          y: focus.y,
+          braking: focus.vehicle?.braking,
+        });
+
+        const newlyFound = missions.checkProximity(focus.x, focus.z);
+        if (newlyFound.length > 0) {
+          hud.setMissionProgress(missions.discoveredCount, missions.totalCount);
+          const lm = newlyFound[0];
+          hud.showToast(`Hito descubierto: ${lm.name} (${missions.discoveredCount}/${missions.totalCount})`);
+          audio.playDiscoveryChime();
+          persistNow();
+        }
+
+        saveTimer -= dt;
+        if (saveTimer <= 0) {
+          saveTimer = 10;
+          persistNow();
+        }
 
         streetTimer -= dt;
         if (streetTimer <= 0) {

@@ -29,7 +29,9 @@
       <button id="btn-open-map" type="button" class="hud-btn">Mapa GPS (M)</button>
       <button id="btn-time" type="button" class="hud-btn">Luz: Día Atacama</button>
       <button id="btn-camera" type="button" class="hud-btn">Cámara (C)</button>
-      <label for="select-quality" class=" street-caption" style="display:none;">Calidad</label>
+      <button id="btn-audio" type="button" class="hud-btn" aria-pressed="false" aria-label="Alternar audio">Audio: ON</button>
+      <span id="hud-mission-pill" class="mission-pill" title="Hitos reales de Calama descubiertos">Hitos 0/16</span>
+      <label for="select-quality" class="street-caption" style="display:none;">Calidad</label>
       <select id="select-quality" class="hud-select" aria-label="Calidad gráfica">
         <option value="low">Calidad: Baja (GT 640)</option>
         <option value="medium" selected>Calidad: Media</option>
@@ -52,24 +54,30 @@
 
   <!-- Aviso contextual -->
   <div id="hud-prompt" class="hud-prompt" hidden>Presiona E para conducir</div>
+  <!-- Toast de hitos descubiertos / guardado -->
+  <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" hidden></div>
 
   <!-- Controles táctiles en pantallas móviles -->
-  <div class="touch-controls">
+  <div class="touch-controls" aria-label="Controles táctiles">
     <div class="touch-pad">
       <span></span>
-      <button id="touch-up" type="button" class="touch-btn">▲</button>
+      <button id="touch-up" type="button" class="touch-btn" aria-label="Avanzar">▲</button>
       <span></span>
-      <button id="touch-left" type="button" class="touch-btn">◀</button>
-      <button id="touch-down" type="button" class="touch-btn">▼</button>
-      <button id="touch-right" type="button" class="touch-btn">▶</button>
+      <button id="touch-left" type="button" class="touch-btn" aria-label="Izquierda">◀</button>
+      <button id="touch-down" type="button" class="touch-btn" aria-label="Retroceder">▼</button>
+      <button id="touch-right" type="button" class="touch-btn" aria-label="Derecha">▶</button>
     </div>
-    <button id="touch-car" type="button" class="hud-btn">Auto (E)</button>
+    <div class="touch-actions">
+      <button id="touch-car" type="button" class="hud-btn" aria-label="Entrar o salir del vehículo">Auto (E)</button>
+      <button id="touch-action" type="button" class="hud-btn" aria-label="Saltar o freno de mano">Saltar / Freno</button>
+      <button id="touch-horn" type="button" class="hud-btn" aria-label="Tocar claxon">Claxon (H)</button>
+    </div>
   </div>
 
   <!-- Guía de controles y créditos OSM -->
   <div class="hud-bottom-left">
     <div class="controls-bar">
-      <b>WASD</b> mover/conducir · <b>Shift</b> correr · <b>Espacio</b> saltar/freno · <b>E</b> subir/bajar auto · <b>M</b> mapa GPS · <b>T</b> luz · <b>Esc</b> pausa
+      <b>WASD</b> mover/conducir · <b>Shift</b> correr · <b>Espacio</b> saltar/freno · <b>E</b> subir/bajar · <b>H</b> claxon · <b>M</b> mapa GPS · <b>T</b> luz · <b>Esc</b> pausa
     </div>
     <div class="osm-credit">
       Cartografía escala 1:1 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> (ODbL)
@@ -112,11 +120,22 @@
     <div class="pause-card" role="dialog" aria-label="Menú de Pausa">
       <h2>PAUSA — CALAMA CITY</h2>
       <p>
-        Recreación 3D a escala real (1 metro = 1 unidad) de la ciudad de Calama, Región de Antofagasta, Chile.
-        Incluye 3.005 tramos viales reales, 209 semáforos, 651 pasos de cebra e hitos arquitectónicos emblemáticos.
+        Recreación 3D a escala real (1 metro = 1 unidad) de Calama, Región de Antofagasta, Chile.
+        Incluye 3.005 tramos viales reales, 9.448 edificaciones, 209 semáforos, 651 pasos de cebra y 434 POIs.
       </p>
+      <div class="pause-row">
+        <label for="audio-volume">Volumen audio</label>
+        <input id="audio-volume" type="range" min="0" max="100" value="60" />
+        <span id="audio-volume-val">60%</span>
+      </div>
+      <div id="pause-progress" class="pause-progress">Hitos descubiertos: 0/16</div>
+      <div class="pause-actions">
+        <button id="btn-save-game" type="button" class="hud-btn">Guardar partida</button>
+        <button id="btn-reset-save" type="button" class="hud-btn">Reiniciar progreso</button>
+        <a href="./plan-mejoras.html" class="hud-btn hud-link">Plan de mejoras</a>
+      </div>
       <p>
-        Datos geográficos: <strong>© OpenStreetMap contributors (ODbL)</strong>. Modelos y texturas procedurales optimizados en Three.js.
+        Datos geográficos: <strong>© OpenStreetMap contributors (ODbL)</strong>. Audio procedural Web Audio API y guardado local en navegador.
       </p>
       <button id="btn-resume" type="button" class="hud-btn btn-accent">Continuar jugando (Esc)</button>
     </div>

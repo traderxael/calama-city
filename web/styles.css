@@ -153,6 +153,66 @@ html, body {
   border-color: var(--accent-copper);
 }
 
+.hud-link {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.mission-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-gold);
+  background: rgba(42, 34, 16, 0.85);
+  border: 1px solid rgba(245, 194, 66, 0.45);
+}
+
+.hud-toast {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  background: var(--bg-glass-strong);
+  border: 1px solid var(--accent-cyan);
+  color: var(--text-main);
+  padding: 9px 18px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.pause-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.pause-row input[type="range"] {
+  flex: 1;
+  accent-color: var(--accent-copper);
+}
+
+.pause-progress {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-gold);
+}
+
+.pause-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* HUD Superior Derecho: Minimapa */
 .hud-top-right {
   position: fixed;
@@ -474,6 +534,13 @@ html, body {
     grid-template-columns: repeat(3, 44px);
     grid-template-rows: repeat(2, 44px);
     gap: 4px;
+    touch-action: none;
+  }
+  .touch-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    touch-action: none;
   }
   .touch-btn {
     border-radius: 8px;
@@ -482,5 +549,6 @@ html, body {
     color: var(--text-main);
     font-weight: 700;
     font-size: 15px;
+    touch-action: none;
   }
 }

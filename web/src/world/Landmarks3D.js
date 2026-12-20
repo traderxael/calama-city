@@ -743,8 +743,8 @@ export function buildLandmarks3D(THREE, mapData, colliderGrid = null, gltfLoader
         obj.rotation.y = lookYaw;
         colliderPoly = lm.p && lm.p.length >= 6 ? lm.p : makeRectCollider(lm.cx, lm.cz, 7.8, 16, lookYaw);
 
-        // Si se entrega GLTFLoader en navegador, cargar catedral_calama.glb opcionalmente si existe y normalizar Y-up
-        if (gltfLoader && typeof gltfLoader.load === 'function') {
+        // Evitar descarga innecesaria de catedral_calama.glb si no se solicitó verificación explícita
+        if (gltfLoader && typeof gltfLoader.load === 'function' && mapData._verifyGlb === true) {
           gltfLoader.load(
             './assets/models/catedral_calama.glb',
             (gltf) => {
@@ -752,7 +752,6 @@ export function buildLandmarks3D(THREE, mapData, colliderGrid = null, gltfLoader
               const box3 = new THREE.Box3().setFromObject(gltf.scene);
               const size = new THREE.Vector3();
               box3.getSize(size);
-              // Solo adjuntar detalle GLB si tiene geometría sana; mantenemos nuestra fachada policromada fiel
               if (size.y > 1 && size.x > 1) {
                 obj.userData.glbVerified = true;
               }

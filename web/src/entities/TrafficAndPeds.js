@@ -36,18 +36,39 @@ export class TrafficAndPeds {
       list.push({ to: v, roadIdx, oneway });
     }
 
-    // Indexar semáforos para consulta rápida de parada
+    // Indexar semáforos con grilla espacial O(S + N) en lugar de doble bucle O(S * N)
     this.signalNodes = new Set();
     const sigs = mapData.signals || [];
     if (sigs.length > 0 && this.nodes.length > 0) {
-      const nCount = this.nodes.length / 2;
+      const sigCell = 16;
+      const sigBuckets = new Map();
       for (let s = 0; s < sigs.length; s += 2) {
         const sx = sigs[s], sz = sigs[s + 1];
-        for (let n = 0; n < nCount; n++) {
-          const dx = this.nodes[2 * n] - sx;
-          const dz = this.nodes[2 * n + 1] - sz;
-          if (dx * dx + dz * dz < 196) {
-            this.signalNodes.add(n);
+        const key = `${Math.floor(sx / sigCell)},${Math.floor(sz / sigCell)}`;
+        let arr = sigBuckets.get(key);
+        if (!arr) {
+          arr = [];
+          sigBuckets.set(key, arr);
+        }
+        arr.push(sx, sz);
+      }
+      const nCount = this.nodes.length / 2;
+      for (let n = 0; n < nCount; n++) {
+        const nx = this.nodes[2 * n], nz = this.nodes[2 * n + 1];
+        const cx = Math.floor(nx / sigCell), cz = Math.floor(nz / sigCell);
+        let found = false;
+        for (let dx = -1; dx <= 1 && !found; dx++) {
+          for (let dz = -1; dz <= 1 && !found; dz++) {
+            const list = sigBuckets.get(`${cx + dx},${cz + dz}`);
+            if (!list) continue;
+            for (let k = 0; k < list.length; k += 2) {
+              const rx = nx - list[k], rz = nz - list[k + 1];
+              if (rx * rx + rz * rz < 196) {
+                this.signalNodes.add(n);
+                found = true;
+                break;
+              }
+            }
           }
         }
       }
@@ -153,13 +174,24 @@ export class TrafficAndPeds {
 
   findClosestEnterableVehicle(px, pz, maxDist = 4.4, extraVehicles = []) {
     let best = null;
-    let bestD = maxDist;
-    const all = [...extraVehicles, ...this.vehicles];
-    for (const v of all) {
+    let bestD2 = maxDist * maxDist;
+    for (let i = 0; i < extraVehicles.length; i++) {
+      const v = extraVehicles[i];
       if (!v || v.isPlayerDriven) continue;
-      const d = Math.hypot(v.x - px, v.z - pz);
-      if (d < bestD) {
-        bestD = d;
+      const dx = v.x - px, dz = v.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = v;
+      }
+    }
+    for (let i = 0; i < this.vehicles.length; i++) {
+      const v = this.vehicles[i];
+      if (!v || v.isPlayerDriven) continue;
+      const dx = v.x - px, dz = v.z - pz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
         best = v;
       }
     }
@@ -189,13 +221,27 @@ export class TrafficAndPeds {
       const segLen = Math.max(1, Math.hypot(dx, dz));
       const remDist = (1 - ai.progress) * segLen;
 
-      // Verificar semáforo al llegar a nodo con señal
+      // Verificar semáforo y distancia de seguridad con otros vehículos en el mismo tramo (evita apilamientos)
       let mustStop = false;
       if (this.propsCtrl && this.signalNodes.has(ai.toNode) && remDist < 11.5 && remDist > 2.0) {
         const axis = Math.abs(dz) >= Math.abs(dx) ? 'ns' : 'ew';
         const state = this.propsCtrl.getSignalStateAt(vx, vz, timeSec, axis);
         if (state === 'red') {
           mustStop = true;
+        }
+      }
+      if (!mustStop) {
+        for (let j = 0; j < this.cars.length; j++) {
+          if (i === j) continue;
+          const other = this.cars[j];
+          if (other.vehicle.isPlayerDriven || other.vehicle.claimedByPlayer) continue;
+          if (other.fromNode === ai.fromNode && other.toNode === ai.toNode) {
+            const gap = (other.progress - ai.progress) * segLen;
+            if (gap > 0 && gap < 8.5) {
+              mustStop = true;
+              break;
+            }
+          }
         }
       }
 

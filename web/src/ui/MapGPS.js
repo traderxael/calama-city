@@ -1,9 +1,9 @@
 /**
  * Sistema cartográfico y GPS de alta precisión para Calama City:
  * - Proyección exacta metros <-> (lat, lon) <-> teselas Web Mercator (OpenStreetMap)
- * - Buscador insensible a tildes sobre hitos, calles reales y 309 POIs
- * - Ruteo A* sobre el grafo vial real para trazar rutas GPS en minimapa y mapa completo
- * - Renderizador vectorial Canvas 2D con degradación limpia sin internet (offline-first)
+ * - Buscador insensible a tildes sobre hitos, calles reales y POIs
+ * - Ruteo A* con MinHeap binario y adyacencia cacheada sobre el grafo vial real
+ * - Renderizador vectorial Canvas 2D con índice espacial y degradación limpia offline
  */
 
 export const ORIGIN_LAT = -22.4624;
@@ -115,8 +115,132 @@ export function searchMap(mapData, query, limit = 16) {
   return results.slice(0, limit);
 }
 
+const ADJ_CACHE = new WeakMap();
+const RENDER_INDEX_CACHE = new WeakMap();
+
+class MinHeap {
+  constructor() {
+    this.nodes = [];
+    this.scores = [];
+  }
+  get size() {
+    return this.nodes.length;
+  }
+  push(node, score) {
+    let i = this.nodes.length;
+    this.nodes.push(node);
+    this.scores.push(score);
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (this.scores[p] <= score) break;
+      this.nodes[i] = this.nodes[p];
+      this.scores[i] = this.scores[p];
+      i = p;
+    }
+    this.nodes[i] = node;
+    this.scores[i] = score;
+  }
+  pop() {
+    const top = this.nodes[0];
+    const lastNode = this.nodes.pop();
+    const lastScore = this.scores.pop();
+    if (this.nodes.length > 0) {
+      let i = 0;
+      const n = this.nodes.length;
+      while (true) {
+        const l = (i << 1) + 1;
+        const r = l + 1;
+        let smallest = i;
+        if (l < n && this.scores[l] < lastScore) smallest = l;
+        if (r < n && this.scores[r] < (smallest === i ? lastScore : this.scores[l])) smallest = r;
+        if (smallest === i) break;
+        this.nodes[i] = this.nodes[smallest];
+        this.scores[i] = this.scores[smallest];
+        i = smallest;
+      }
+      this.nodes[i] = lastNode;
+      this.scores[i] = lastScore;
+    }
+    return top;
+  }
+}
+
+function getCachedAdjacency(graph, nodes, edges, nCount) {
+  const cached = ADJ_CACHE.get(graph);
+  if (cached && cached.edgeLen === edges.length && cached.nodeCount === nCount) {
+    return cached.adj;
+  }
+  const adj = Array.from({ length: nCount }, () => []);
+  for (let i = 0; i < edges.length; i++) {
+    const [u, v] = edges[i];
+    if (u < 0 || u >= nCount || v < 0 || v >= nCount) continue;
+    const len = Math.hypot(nodes[2 * v] - nodes[2 * u], nodes[2 * v + 1] - nodes[2 * u + 1]);
+    adj[u].push({ to: v, cost: len });
+    adj[v].push({ to: u, cost: len * 2.2 });
+  }
+  ADJ_CACHE.set(graph, { adj, edgeLen: edges.length, nodeCount: nCount });
+  return adj;
+}
+
+function buildRenderSpatialIndex(mapData, cellSize = 300) {
+  const cached = RENDER_INDEX_CACHE.get(mapData);
+  const bLen = mapData.buildings?.length || 0;
+  const rLen = mapData.roads?.length || 0;
+  if (cached && cached.bLen === bLen && cached.rLen === rLen) return cached;
+
+  const indexItems = (items, minPtsLen) => {
+    const cells = new Map();
+    const bboxes = new Float32Array((items?.length || 0) * 4);
+    for (let i = 0; i < (items?.length || 0); i++) {
+      const p = items[i]?.p;
+      if (!p || p.length < minPtsLen) continue;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let j = 0; j < p.length; j += 2) {
+        const px = p[j], pz = p[j + 1];
+        if (px < x0) x0 = px;
+        if (px > x1) x1 = px;
+        if (pz < z0) z0 = pz;
+        if (pz > z1) z1 = pz;
+      }
+      bboxes[i * 4] = x0;
+      bboxes[i * 4 + 1] = z0;
+      bboxes[i * 4 + 2] = x1;
+      bboxes[i * 4 + 3] = z1;
+      const cx0 = Math.floor(x0 / cellSize);
+      const cx1 = Math.floor(x1 / cellSize);
+      const cz0 = Math.floor(z0 / cellSize);
+      const cz1 = Math.floor(z1 / cellSize);
+      for (let cx = cx0; cx <= cx1; cx++) {
+        for (let cz = cz0; cz <= cz1; cz++) {
+          const key = `${cx},${cz}`;
+          let arr = cells.get(key);
+          if (!arr) {
+            arr = [];
+            cells.set(key, arr);
+          }
+          arr.push(i);
+        }
+      }
+    }
+    return { cells, bboxes };
+  };
+
+  const idx = {
+    cellSize,
+    bLen,
+    rLen,
+    buildings: indexItems(mapData.buildings, 6),
+    roads: indexItems(mapData.roads, 4),
+    _queryId: 0,
+    _seenB: new Uint32Array(bLen),
+    _seenR: new Uint32Array(rLen),
+  };
+  RENDER_INDEX_CACHE.set(mapData, idx);
+  return idx;
+}
+
 /**
- * Calcula la polilínea GPS más corta sobre el grafo vial real usando A*.
+ * Calcula la polilínea GPS más corta sobre el grafo vial real usando A* con MinHeap binario.
  * Permite aristas inversas con penalización suave (x2.2) para garantizar conectividad total
  * incluso si el destino queda junto a un pasaje o calle de sentido único.
  */
@@ -151,35 +275,19 @@ export function computeRoutePolyline(graph, fromX, fromZ, toX, toZ) {
     return [[nodes[2 * startNode], nodes[2 * startNode + 1]], [toX, toZ]];
   }
 
-  const adj = Array.from({ length: nCount }, () => []);
-  for (let i = 0; i < edges.length; i++) {
-    const [u, v] = edges[i];
-    const len = Math.hypot(nodes[2 * v] - nodes[2 * u], nodes[2 * v + 1] - nodes[2 * u + 1]);
-    adj[u].push({ to: v, cost: len });
-    adj[v].push({ to: u, cost: len * 2.2 });
-  }
+  const adj = getCachedAdjacency(graph, nodes, edges, nCount);
 
   const gScore = new Float64Array(nCount).fill(Infinity);
-  const fScore = new Float64Array(nCount).fill(Infinity);
   const cameFrom = new Int32Array(nCount).fill(-1);
   const closed = new Uint8Array(nCount);
 
   const gx = nodes[2 * goalNode], gz = nodes[2 * goalNode + 1];
   gScore[startNode] = 0;
-  fScore[startNode] = Math.hypot(nodes[2 * startNode] - gx, nodes[2 * startNode + 1] - gz);
+  const open = new MinHeap();
+  open.push(startNode, Math.hypot(nodes[2 * startNode] - gx, nodes[2 * startNode + 1] - gz));
 
-  // Cola abierta simple (nCount ~4.294 => rapidísimo en < 3 ms)
-  const open = [startNode];
-
-  while (open.length > 0) {
-    let bestIdx = 0;
-    for (let i = 1; i < open.length; i++) {
-      if (fScore[open[i]] < fScore[open[bestIdx]]) bestIdx = i;
-    }
-    const current = open[bestIdx];
-    open[bestIdx] = open[open.length - 1];
-    open.pop();
-
+  while (open.size > 0) {
+    const current = open.pop();
     if (current === goalNode) break;
     if (closed[current]) continue;
     closed[current] = 1;
@@ -192,8 +300,7 @@ export function computeRoutePolyline(graph, fromX, fromZ, toX, toZ) {
       if (tentative < gScore[to]) {
         cameFrom[to] = current;
         gScore[to] = tentative;
-        fScore[to] = tentative + Math.hypot(nodes[2 * to] - gx, nodes[2 * to + 1] - gz);
-        open.push(to);
+        open.push(to, tentative + Math.hypot(nodes[2 * to] - gx, nodes[2 * to + 1] - gz));
       }
     }
   }
@@ -386,38 +493,80 @@ export class MapGPSController {
       ctx.stroke();
     }
 
-    // Huellas de edificios (OSM reales en tono cálido más vivo, infill más sutil)
+    // Huellas de edificios y red vial consultadas mediante índice espacial (evita iterar 9.400+ en cada frame)
+    const spIdx = buildRenderSpatialIndex(this.mapData);
+    spIdx._queryId = (spIdx._queryId + 1) | 0;
+    if (spIdx._queryId === 0) {
+      spIdx._seenB.fill(0);
+      spIdx._seenR.fill(0);
+      spIdx._queryId = 1;
+    }
+    const qid = spIdx._queryId;
+    const cs = spIdx.cellSize;
+    const cx0 = Math.floor(minVX / cs);
+    const cx1 = Math.floor(maxVX / cs);
+    const cz0 = Math.floor(minVZ / cs);
+    const cz1 = Math.floor(maxVZ / cs);
+
     if (showBuildings) {
-      for (const b of this.mapData.buildings || []) {
-        const p = b.p;
-        if (!p || p.length < 6 || !polyInView(p)) continue;
-        ctx.fillStyle = b.r === 1 ? 'rgba(210, 168, 128, 0.48)' : 'rgba(130, 140, 152, 0.28)';
-        ctx.beginPath();
-        for (let i = 0; i < p.length; i += 2) {
-          const [sx, sy] = toScreen(p[i], p[i + 1]);
-          if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      const buildings = this.mapData.buildings || [];
+      const bCells = spIdx.buildings.cells;
+      const bBox = spIdx.buildings.bboxes;
+      for (let gx = cx0; gx <= cx1; gx++) {
+        for (let gz = cz0; gz <= cz1; gz++) {
+          const list = bCells.get(`${gx},${gz}`);
+          if (!list) continue;
+          for (let li = 0; li < list.length; li++) {
+            const idx = list[li];
+            if (spIdx._seenB[idx] === qid) continue;
+            spIdx._seenB[idx] = qid;
+            const bi = idx * 4;
+            if (bBox[bi + 2] < minVX || bBox[bi] > maxVX || bBox[bi + 3] < minVZ || bBox[bi + 1] > maxVZ) continue;
+            const b = buildings[idx];
+            const p = b.p;
+            ctx.fillStyle = b.r === 1 ? 'rgba(210, 168, 128, 0.48)' : 'rgba(130, 140, 152, 0.28)';
+            ctx.beginPath();
+            for (let i = 0; i < p.length; i += 2) {
+              const [sx, sy] = toScreen(p[i], p[i + 1]);
+              if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
         }
-        ctx.closePath();
-        ctx.fill();
       }
     }
 
     // Red vial por jerarquía
-    for (const rd of this.mapData.roads || []) {
-      const p = rd.p;
-      if (!p || p.length < 4 || !polyInView(p)) continue;
-      const isMain = rd.t === 'primary' || rd.t === 'trunk' || rd.t === 'motorway' || rd.t === 'secondary';
-      const isPed = rd.t === 'pedestrian';
-      if (mpp > 5.5 && !isMain && rd.t !== 'tertiary') continue;
+    const roads = this.mapData.roads || [];
+    const rCells = spIdx.roads.cells;
+    const rBox = spIdx.roads.bboxes;
+    for (let gx = cx0; gx <= cx1; gx++) {
+      for (let gz = cz0; gz <= cz1; gz++) {
+        const list = rCells.get(`${gx},${gz}`);
+        if (!list) continue;
+        for (let li = 0; li < list.length; li++) {
+          const idx = list[li];
+          if (spIdx._seenR[idx] === qid) continue;
+          spIdx._seenR[idx] = qid;
+          const ri = idx * 4;
+          if (rBox[ri + 2] < minVX || rBox[ri] > maxVX || rBox[ri + 3] < minVZ || rBox[ri + 1] > maxVZ) continue;
+          const rd = roads[idx];
+          const p = rd.p;
+          const isMain = rd.t === 'primary' || rd.t === 'trunk' || rd.t === 'motorway' || rd.t === 'secondary';
+          const isPed = rd.t === 'pedestrian';
+          if (mpp > 5.5 && !isMain && rd.t !== 'tertiary') continue;
 
-      ctx.strokeStyle = isPed ? '#d9a46c' : (isMain ? '#e0b354' : '#6f7b8a');
-      ctx.lineWidth = Math.max(isMain ? 1.8 : 1.0, (rd.w || 7) / mpp);
-      ctx.beginPath();
-      for (let i = 0; i < p.length; i += 2) {
-        const [sx, sy] = toScreen(p[i], p[i + 1]);
-        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          ctx.strokeStyle = isPed ? '#d9a46c' : (isMain ? '#e0b354' : '#6f7b8a');
+          ctx.lineWidth = Math.max(isMain ? 1.8 : 1.0, (rd.w || 7) / mpp);
+          ctx.beginPath();
+          for (let i = 0; i < p.length; i += 2) {
+            const [sx, sy] = toScreen(p[i], p[i + 1]);
+            if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+          }
+          ctx.stroke();
+        }
       }
-      ctx.stroke();
     }
 
     // Ruta GPS activa

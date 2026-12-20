@@ -47,13 +47,23 @@ export class HUDController {
     this.pauseModalEl = doc.getElementById('pause-modal');
     this.timeBtn = doc.getElementById('btn-time');
     this.camBtn = doc.getElementById('btn-camera');
+    this.audioBtn = doc.getElementById('btn-audio');
     this.mapOpenBtn = doc.getElementById('btn-open-map');
     this.qualitySelect = doc.getElementById('select-quality');
+    this.missionPillEl = doc.getElementById('hud-mission-pill');
+    this.toastEl = doc.getElementById('hud-toast');
+    this.pauseProgressEl = doc.getElementById('pause-progress');
+    this.volumeInput = doc.getElementById('audio-volume');
+    this.volumeValEl = doc.getElementById('audio-volume-val');
+    this.saveBtn = doc.getElementById('btn-save-game');
+    this.resetSaveBtn = doc.getElementById('btn-reset-save');
 
     this.mapOpen = false;
     this.paused = false;
     this._draggingMap = false;
     this._dragStart = { x: 0, y: 0, cx: 0, cz: 0 };
+    this._lastMinimapState = null;
+    this._toastTimer = null;
 
     this._bindEvents();
     this._populateSearchResults('');
@@ -73,6 +83,27 @@ export class HUDController {
 
     this.camBtn?.addEventListener('click', () => {
       this.callbacks.onCycleCamera?.();
+    });
+
+    this.audioBtn?.addEventListener('click', () => {
+      const muted = this.callbacks.onToggleMute?.();
+      this.setAudioUI(muted, undefined);
+    });
+
+    this.volumeInput?.addEventListener('input', (e) => {
+      const pct = Number(e.target.value) || 0;
+      if (this.volumeValEl) this.volumeValEl.textContent = `${pct}%`;
+      this.callbacks.onChangeVolume?.(pct / 100);
+    });
+
+    this.saveBtn?.addEventListener('click', () => {
+      const ok = this.callbacks.onSaveGame?.();
+      this.showToast(ok ? 'Partida guardada en este navegador' : 'No se pudo guardar');
+    });
+
+    this.resetSaveBtn?.addEventListener('click', () => {
+      this.callbacks.onResetSave?.();
+      this.showToast('Progreso reiniciado');
     });
 
     this.qualitySelect?.addEventListener('change', (e) => {
@@ -139,6 +170,30 @@ export class HUDController {
           this.renderFullMap();
         }
       });
+
+      this.fullMapCanvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        this._draggingMap = true;
+        this._movedDuringDrag = false;
+        this._dragStart = { x: t.clientX, y: t.clientY, cx: this.gps.centerX, cz: this.gps.centerZ };
+      }, { passive: true });
+
+      this.fullMapCanvas.addEventListener('touchmove', (e) => {
+        if (!this._draggingMap || e.touches.length !== 1) return;
+        e.preventDefault();
+        const t = e.touches[0];
+        const dx = t.clientX - this._dragStart.x;
+        const dy = t.clientY - this._dragStart.y;
+        if (Math.hypot(dx, dy) > 6) this._movedDuringDrag = true;
+        this.gps.centerX = this._dragStart.cx - dx * this.gps.metersPerPixel;
+        this.gps.centerZ = this._dragStart.cz - dy * this.gps.metersPerPixel;
+        this.renderFullMap();
+      }, { passive: false });
+
+      this.fullMapCanvas.addEventListener('touchend', () => {
+        this._draggingMap = false;
+      }, { passive: true });
 
       this.fullMapCanvas.addEventListener('wheel', (e) => {
         e.preventDefault();
@@ -220,6 +275,37 @@ export class HUDController {
     return this.paused;
   }
 
+  setAudioUI(muted, volume) {
+    if (typeof muted === 'boolean' && this.audioBtn) {
+      this.audioBtn.textContent = muted ? 'Audio: OFF' : 'Audio: ON';
+      this.audioBtn.setAttribute('aria-pressed', String(muted));
+    }
+    if (typeof volume === 'number') {
+      const pct = Math.round(Math.max(0, Math.min(1, volume)) * 100);
+      if (this.volumeInput) this.volumeInput.value = String(pct);
+      if (this.volumeValEl) this.volumeValEl.textContent = `${pct}%`;
+    }
+  }
+
+  setMissionProgress(discovered, total) {
+    if (this.missionPillEl) {
+      this.missionPillEl.textContent = `Hitos ${discovered}/${total}`;
+    }
+    if (this.pauseProgressEl) {
+      this.pauseProgressEl.textContent = `Hitos descubiertos: ${discovered}/${total}`;
+    }
+  }
+
+  showToast(message, durationMs = 2800) {
+    if (!this.toastEl) return;
+    this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
+    if (this._toastTimer) clearTimeout(this._toastTimer);
+    this._toastTimer = setTimeout(() => {
+      if (this.toastEl) this.toastEl.hidden = true;
+    }, durationMs);
+  }
+
   _resizeFullMapCanvas() {
     if (!this.fullMapCanvas) return;
     const rect = this.fullMapCanvas.getBoundingClientRect();
@@ -293,20 +379,31 @@ export class HUDController {
       this.fpsEl.textContent = state.perfText;
     }
 
-    // Actualizar minimapa en esquina
+    // Actualizar minimapa solo si cambió estado relevante (evita redibujar 60 veces/s en reposo)
     if (this.minimapCtx && this.minimapCanvas) {
       const mpp = state.vehicle ? 2.4 : 1.55;
-      this.gps.renderToCanvas(this.minimapCtx, this.minimapCanvas.width, this.minimapCanvas.height, {
-        centerX: state.x,
-        centerZ: state.z,
-        metersPerPixel: mpp,
-        playerX: state.x,
-        playerZ: state.z,
-        playerYaw: state.yaw,
-        showBuildings: true,
-        showLabels: false,
-        allowTiles: false,
-      });
+      const destKey = this.gps.destination ? `${this.gps.destination.x.toFixed(0)},${this.gps.destination.z.toFixed(0)}` : '';
+      const prev = this._lastMinimapState;
+      const dirty = !prev
+        || Math.abs(prev.x - state.x) > 0.2
+        || Math.abs(prev.z - state.z) > 0.2
+        || Math.abs(prev.yaw - (state.yaw || 0)) > 0.015
+        || prev.mpp !== mpp
+        || prev.destKey !== destKey;
+      if (dirty) {
+        this._lastMinimapState = { x: state.x, z: state.z, yaw: state.yaw || 0, mpp, destKey };
+        this.gps.renderToCanvas(this.minimapCtx, this.minimapCanvas.width, this.minimapCanvas.height, {
+          centerX: state.x,
+          centerZ: state.z,
+          metersPerPixel: mpp,
+          playerX: state.x,
+          playerZ: state.z,
+          playerYaw: state.yaw,
+          showBuildings: true,
+          showLabels: false,
+          allowTiles: false,
+        });
+      }
     }
 
     if (this.mapOpen) {

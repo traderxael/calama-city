@@ -4,15 +4,18 @@ Juego 3D sandbox en el centro de Calama, Chile. Recorre la Plaza 23 de Marzo, la
 
 Motor Unity: **Unity 6000.6.5f1** — **Built-in Render Pipeline** (sin URP).
 Escena jugable Unity: `Assets/Scenes/CalamaCity.unity`.
-Versión Web 3D (**Three.js + OpenStreetMap escala 1:1**): carpeta [`web/`](web/index.html) (lista para GitHub Pages).
+Versión Web 3D (**Three.js + OpenStreetMap escala 1:1**): carpeta [`web/`](web/index.html) — en vivo en **[GitHub Pages](https://traderxael.github.io/calama-city/)**.
+Plan de mejoras interactivo (auditoría Unity + Web): **[Plan de mejoras en GitHub Pages](https://traderxael.github.io/calama-city/plan-mejoras.html)**.
 
 ## Versión Web 3D en Three.js (`web/`)
 
-Recreación jugable en navegador a escala real (`1 unidad = 1 metro`, origen en Plaza 23 de Marzo) construida a partir de datos reales de **OpenStreetMap**:
+Recreación jugable en navegador a escala real (`1 unidad = 1 metro`, origen en Plaza 23 de Marzo) construida a partir de datos reales de **OpenStreetMap** (`web/data/calama_map.json`):
 - **3.005 tramos de calles reales** con nombres, sentidos `oneway`, **209 semáforos reales** y **651 pasos de cebra**.
-- **6.473 edificaciones** (huellas reales OSM + relleno urbano de cuadras vacías respetando veredas, plazas, parques, vía férrea FCAB y Río Loa).
-- **Hitos 3D detallados de Calama:** Catedral San Juan Bautista, Plaza 23 de Marzo, Ilustre Municipalidad, Paseo Eleuterio Ramírez y Monumento al Minero, Edificio Corporativo Codelco Norte, Estadio Zorros del Desierto, Mall Plaza, Terminal de Buses y Parque El Loa.
-- **Conducción, tráfico IA y GPS interactivo (`M`):** camioneta pickup minera 4x4, colectivos urbanos y sedanes, ciclo solar del Atacama (`T`: Día, Atardecer Calameño, Noche) y buscador de calles/POIs con ruteo GPS A*.
+- **9.448 edificaciones** (1.177 huellas reales OSM + 8.271 de relleno urbano respetando veredas, plazas, parques, vía férrea FCAB y Río Loa).
+- **16 hitos nombrados en mapa** (Catedral San Juan Bautista, Plaza 23 de Marzo, Ilustre Municipalidad, Paseo Eleuterio Ramírez y Monumento al Minero, Edificio Corporativo Codelco Norte, Estadio Zorros del Desierto, Mall Plaza, Terminal de Buses, Parque El Loa, Hospital del Cobre, Colegio Chuquicamata, Clínica Mutual, Club/Sede Cobreloa y Dinosaurios del Parque).
+- **434 POIs reales** buscables con GPS A* (con MinHeap binario y adyacencia cacheada) y renderizado vectorial con índice espacial.
+- **Conducción, tráfico IA con distancia de seguridad**, audio procedural (**Web Audio API**: motor, frenos, claxon `H`, pasos, brisa desértica), **guardado automático en `localStorage`** y progreso de exploración de hitos.
+- **Controles táctiles mejorados** (`touchcancel`, saltar/freno, claxon, paneo táctil del mapa GPS).
 
 ```bash
 # Ejecutar localmente sin compilación
@@ -25,7 +28,7 @@ python -m unittest discover -s tests -p "test_*.py" -v
 node --test tests/web/*.test.mjs
 ```
 
-El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publica `./web` directamente en **GitHub Pages** (en Settings → Pages elegir *Source: GitHub Actions*).
+El workflow [`.github/workflows/pages.yml`](.github/workflows/pages.yml) ejecuta las pruebas Python y Node antes de publicar `./web` en **GitHub Pages** (en Settings → Pages elegir *Source: GitHub Actions*).
 
 ## Cómo abrir (Unity 6)
 
@@ -37,19 +40,40 @@ La escena solo contiene un GameObject con `ArranqueCalamaCity`. Al iniciar, ese 
 
 ## Controles
 
-| Acción | Tecla |
-|--------|-------|
-| Mover personaje | `WASD` |
-| Correr | `Shift` + `WASD` |
-| Saltar | `ESPACIO` |
-| Entrar/salir del coche | `E` (cerca del coche) |
-| Conducir | `W` / `S` / `A` / `D` |
-| Freno de mano | `ESPACIO` (en el coche) |
-| Pausa | `ESC` |
+| Acción | Unity | Web |
+|--------|-------|-----|
+| Mover personaje / Conducir | `WASD` | `WASD` / Flechas |
+| Correr | `Shift` + `WASD` | `Shift` + `WASD` |
+| Saltar / Freno de mano | `ESPACIO` | `ESPACIO` |
+| Entrar/salir del coche | `E` | `E` / `F` |
+| Claxon | — | `H` |
+| Mapa GPS | — | `M` |
+| Cámara | — | `C` |
+| Ciclo solar | — | `T` |
+| Pausa | `ESC` | `ESC` |
 
-## Verificación
+## Arquitectura técnica
+
+- **Unity (`Assets/Scripts/`, asmdef `CalamaCity`)**:
+  - `Core`: `ArranqueCalamaCity`, `GameManager`, `CiudadManager`, `Materiales`, `Utilidades`.
+  - `Ciudad`: `GeneradorPlaza23DeMarzo`, `GeneradorCalles`, `GeneradorEdificios`.
+  - `Player` / `Vehiculo` / `Camaras` / `UI`: `PersonajeController`, `GestorVehiculo`, `VehiculoController` (+ `partial VehiculoVelocidad`), `GeneradorCocheSimple`, `CamaraTerceraPersona`, `HUDVehiculo`, `Minimapa`.
+- **Web (`web/src/`, ES modules sin bundler)**:
+  - `world/`: `WorldBuilder`, `BuildingMesh`, `RoadNetworkMesh`, `StreetProps`, `Landmarks3D`, `ProceduralTextures`.
+  - `entities/`: `PlayerController`, `VehicleController`, `TrafficAndPeds`, `ThirdPersonCamera`.
+  - `physics/`: `SpatialGrid`.
+  - `ui/`: `HUD`, `MapGPS`.
+  - `core/` & `audio/`: `SaveSystem`, `MissionSystem`, `AudioSystem`.
+  - `utils/`: `Geometry2D`.
+- **Pipeline de datos**: `Tools/generar_datos_web.py` extrae y genera `web/data/calama_map.json`.
+
+## Verificación y CI
 
 ```bash
+# Tests Web + Datos (corren también en GitHub Actions antes de publicar Pages)
+python -m unittest discover -s tests -p "test_*.py" -v
+node --test tests/web/*.test.mjs
+
 # Ajusta UNITY a tu instalación de Unity 6000.6.5f1
 UNITY="C:/Program Files/Unity/Hub/Editor/6000.6.5f1/Editor/Unity.exe"
 
@@ -66,19 +90,21 @@ UNITY="C:/Program Files/Unity/Hub/Editor/6000.6.5f1/Editor/Unity.exe"
   -buildWindows64Player Builds/Windows/CalamaCity.exe -quit
 ```
 
-## Estado actual (Fase 6)
+## Guía de contribución
 
-- Compilación limpia y proyecto en Built-in RP (los materiales se crean con el shader Standard).
-- Escena jugable generada por código, con colisiones de suelo, calle y edificios.
-- Personaje con caminar/correr/saltar y entrada/salida de coche.
-- Conducción con **WheelCollider**: suspensión, dirección sensible a la velocidad, torque trasero, freno de mano y barras estabilizadoras.
-- HUD: velocímetro, vida, minimapa, ayuda de controles y pausa.
-- Tests EditMode y PlayMode (física del coche) y build de Windows reproducibles por CLI.
+1. Haz fork o rama descriptiva (`feat/...`, `fix/...`, `docs/...`).
+2. Para cambios en `web/` o `Tools/`, agrega o actualiza tests en `tests/web/*.test.mjs` o `tests/test_*.py` y verifica que pasen localmente.
+3. Para cambios en `Assets/Scripts/`, mantén compatibilidad con **Unity 6000.6.5f1 (Built-in RP)** y el `asmdef` `CalamaCity`, añadiendo cobertura EditMode/PlayMode cuando aplique.
+4. Actualiza `docs/ROADMAP.md`, `PLAN.md` y [`web/plan-mejoras.html`](web/plan-mejoras.html) si cambias el estado de una iniciativa o las métricas del dataset.
 
-Pendiente para próximas fases: peatones/tráfico con NavMesh, audio y guardado de partida.
+## Estado actual
+
+- **Unity (Fase 6):** compilación limpia en Built-in RP, escena procedural, `WheelCollider`, HUD/minimapa y tests EditMode/PlayMode. Pendiente: peatones/tráfico con `NavMesh`, audio, guardado, misiones y optimización de batching/LOD.
+- **Web 3D (`web/`):** mapa OSM real (`9.448` edificios, `3.005` tramos viales, `434` POIs), audio procedural, guardado `localStorage`, exploración de hitos, tráfico con distancia de seguridad, A* con MinHeap cacheado y CI previo al despliegue de Pages.
 
 ## Documentación
 
+- [`web/plan-mejoras.html`](web/plan-mejoras.html) — auditoría senior y hoja de ruta priorizada interactiva
 - [`DESIGN.md`](DESIGN.md) — diseño del juego
 - [`docs/ROADMAP.md`](docs/ROADMAP.md) — fases de desarrollo
 - [`PLAN.md`](PLAN.md) — plan técnico post-Fase 5
