@@ -1,4 +1,7 @@
 import * as BufferGeometryUtils from '../../vendor/BufferGeometryUtils.js';
+import { CHUQUI, HALES } from './TerrainNorth.js';
+
+export { CHUQUI, HALES };
 
 /**
  * Región minera y hitos periféricos reales de Calama:
@@ -14,23 +17,24 @@ export const EXPANDED_LANDMARKS = [
     kind: 'chuquicamata',
     name: 'Mina Chuquicamata (Rajo Abierto)',
     category: 'mina',
-    cx: 1050,
-    cz: -4850,
-    rx: 690,
-    rz: 480,
-    spawnX: 1050,
-    spawnZ: -4230,
+    cx: CHUQUI.cx,
+    cz: CHUQUI.cz,
+    rx: CHUQUI.rx,
+    rz: CHUQUI.rz,
+    // Spawn en el Mirador Sur, 180 m al sur del borde real del rajo
+    spawnX: CHUQUI.cx,
+    spawnZ: CHUQUI.cz + CHUQUI.rz + 180,
   },
   {
     kind: 'ministro_hales',
     name: 'Mina Ministro Hales (Codelco)',
     category: 'mina',
-    cx: 420,
-    cz: -3950,
-    rx: 250,
-    rz: 185,
-    spawnX: 650,
-    spawnZ: -3760,
+    cx: HALES.cx,
+    cz: HALES.cz,
+    rx: HALES.rx,
+    rz: HALES.rz,
+    spawnX: HALES.cx + HALES.rx + 240,
+    spawnZ: HALES.cz,
   },
   {
     kind: 'parque_eolico',
