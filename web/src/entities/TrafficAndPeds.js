@@ -1,5 +1,6 @@
 import { VehicleController } from './VehicleController.js';
 import { PlayerController } from './PlayerController.js';
+import { densityAt, pedDensityAt, isShiftWindow } from './TrafficDensity.js';
 
 /**
  * Simulación ligera de vida urbana de Calama:
@@ -21,6 +22,7 @@ export class TrafficAndPeds {
     this.maxPeds = opts.maxPeds ?? 22;
     this.groundAt = typeof opts.groundAt === 'function' ? opts.groundAt : null;
     this.clock = opts.clock || null;
+    this.focusStart = opts.focus || { x: 0, z: 0 };
 
     this.group = new THREE.Group();
     this.group.name = 'TraficoYPeatonesCalama';
@@ -106,8 +108,22 @@ export class TrafficAndPeds {
     if (!this.edges.length) return;
     const variants = ['pickup_minera', 'colectivo', 'bus_minero', 'sedan', 'colectivo', 'pickup_minera'];
 
+    // Ruta minera: ejes sintéticos roadIdx=-1 que avanzan hacia el norte (-Z)
+    const routeForward = this.edges.filter((e) => {
+      if (e[2] !== -1) return false;
+      return this.nodes[e[1] * 2 + 1] < this.nodes[e[0] * 2 + 1];
+    });
+    const routeCarCount = routeForward.length
+      ? Math.max(0, Math.min(6, this.maxCars - 4))
+      : 0;
+    this.routeCarCount = routeCarCount;
+    let routeIdx = 0;
+
     for (let i = 0; i < this.maxCars; i++) {
-      const variant = variants[i % variants.length];
+      const isRoute = routeCarCount > 0 && i >= this.maxCars - routeCarCount;
+      const variant = isRoute
+        ? (routeIdx % 2 === 0 ? 'bus_minero' : 'pickup_minera')
+        : variants[i % variants.length];
       const color = variant === 'colectivo'
         ? 0x1c1e22
         : (variant === 'bus_minero' ? 0xf0f4f8 : (variant === 'pickup_minera' ? (i % 2 === 0 ? 0xf4f4f2 : 0xc8232c) : CAR_PALETTE[i % CAR_PALETTE.length]));
@@ -115,18 +131,29 @@ export class TrafficAndPeds {
       this.group.add(veh.mesh);
       this.vehicles.push(veh);
 
-      const edge = this._pickSpawnEdge(0, 0, 20, 220, i + 1);
+      let edge;
+      if (isRoute) {
+        const re = routeForward[(routeIdx * 2) % routeForward.length];
+        edge = { u: re[0], v: re[1] };
+        routeIdx++;
+      } else {
+        edge = this._pickSpawnEdge(this.focusStart.x, this.focusStart.z, 20, 220, i + 1);
+      }
       const ai = {
         vehicle: veh,
+        route: isRoute,
         fromNode: edge.u,
         toNode: edge.v,
-        progress: (i * 0.19) % 0.85,
+        progress: isRoute ? (routeIdx * 0.31) % 0.9 : (i * 0.19) % 0.85,
         speed: 7.5 + (i % 4) * 1.4,
-        cruiseSpeed: variant === 'bus_minero' ? 6.8 + (i % 3) : 8.5 + (i % 4) * 1.5,
+        cruiseSpeed: isRoute
+          ? (variant === 'bus_minero' ? 11 : 14)
+          : (variant === 'bus_minero' ? 6.8 + (i % 3) : 8.5 + (i % 4) * 1.5),
       };
       this._placeAiCar(ai);
       this.cars.push(ai);
     }
+    this.cityCarCount = this.cars.filter((c) => !c.route).length;
   }
 
   _placeAiCar(ai) {
@@ -230,6 +257,7 @@ export class TrafficAndPeds {
     for (let i = 0; i < this.vehicles.length; i++) {
       const v = this.vehicles[i];
       if (!v || v.isPlayerDriven) continue;
+      if (v.mesh && v.mesh.visible === false) continue; // inactivo por densidad horaria
       const dx = v.x - px, dz = v.z - pz;
       const d2 = dx * dx + dz * dz;
       if (d2 < bestD2) {
@@ -241,6 +269,10 @@ export class TrafficAndPeds {
   }
 
   update(dt, focusX = 0, focusZ = 0, timeSec = 0, colliderGrid = null) {
+    const hour = Number.isFinite(this.clock?.hour) ? this.clock.hour : 10.5;
+    const cityDensity = densityAt(hour, 'city');
+    const activeCityLimit = Math.max(1, Math.min(this.cityCarCount ?? this.cars.length, Math.ceil((this.cityCarCount ?? this.cars.length) * cityDensity)));
+    let citySeen = 0;
     // 1. Actualizar autos IA
     for (let i = 0; i < this.cars.length; i++) {
       const ai = this.cars[i];
@@ -255,6 +287,16 @@ export class TrafficAndPeds {
         }
         veh.mesh.visible = Math.hypot(veh.x - focusX, veh.z - focusZ) <= 240;
         continue;
+      }
+
+      // Densidad horaria: autos urbanos inactivos se ocultan y no se mueven;
+      // los de Ruta 24 circulan siempre (turnos mineros).
+      if (!ai.route) {
+        const myCityIndex = citySeen++;
+        if (myCityIndex >= activeCityLimit) {
+          veh.mesh.visible = false;
+          continue;
+        }
       }
 
       const ux = this.nodes[2 * ai.fromNode], uz = this.nodes[2 * ai.fromNode + 1];
@@ -288,7 +330,10 @@ export class TrafficAndPeds {
       }
 
       const quakeStop = (this.quakeIntensity || 0) > 0.18;
-      const targetSpd = (mustStop || quakeStop) ? 0 : ai.cruiseSpeed;
+      const flowFactor = ai.route
+        ? (isShiftWindow(hour) ? 1.15 : 0.9)
+        : 1 - 0.3 * cityDensity;
+      const targetSpd = (mustStop || quakeStop) ? 0 : ai.cruiseSpeed * flowFactor;
       ai.speed += (targetSpd - ai.speed) * Math.min(1, dt * ((mustStop || quakeStop) ? 7.5 : 3.5));
       const hazardBlink = quakeStop && Math.floor(timeSec * 4) % 2 === 0;
       veh.braking = (mustStop && ai.speed > 0.2) || hazardBlink;
@@ -337,9 +382,14 @@ export class TrafficAndPeds {
       }
     }
 
-    // 2. Actualizar peatones cercanos
+    // 2. Actualizar peatones cercanos (cantidad activa según hora)
+    const activePedLimit = Math.max(2, Math.round(this.peds.length * pedDensityAt(hour)));
     for (let i = 0; i < this.peds.length; i++) {
       const p = this.peds[i];
+      if (i >= activePedLimit) {
+        p.mesh.visible = false;
+        continue;
+      }
       const qPanicked = (this.quakeIntensity || 0) > 0.18;
       p.timer -= dt;
       if (p.timer <= 0) {

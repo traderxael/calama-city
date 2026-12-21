@@ -205,10 +205,11 @@ async function initCalamaCity() {
 
     // Tránsito IA sobre el grafo vial real y peatones cercanos
     const traffic = new TrafficAndPeds(THREE, mapData, world.propsCtrl, {
-      maxCars: 18,
-      maxPeds: 22,
+      maxCars: 40,
+      maxPeds: 26,
       groundAt: elevationAt,
       clock,
+      focus: { x: startPos.x, z: startPos.z },
     });
     scene.add(traffic.group);
 

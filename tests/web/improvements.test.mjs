@@ -76,7 +76,7 @@ test('TrafficAndPeds car-following stops trailing car behind leader on same edge
     parks: [],
   };
   const redCtrl = { getSignalStateAt: () => 'red' };
-  const traffic = new TrafficAndPeds(THREE, fakeMap, redCtrl, { maxCars: 2, maxPeds: 0 });
+  const traffic = new TrafficAndPeds(THREE, fakeMap, redCtrl, { maxCars: 2, maxPeds: 0, clock: { hour: 18.5 } });
   const lead = traffic.cars[0];
   const trail = traffic.cars[1];
   lead.fromNode = 0;
