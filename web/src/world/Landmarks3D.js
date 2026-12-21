@@ -743,17 +743,31 @@ export function buildLandmarks3D(THREE, mapData, colliderGrid = null, gltfLoader
         obj.rotation.y = lookYaw;
         colliderPoly = lm.p && lm.p.length >= 6 ? lm.p : makeRectCollider(lm.cx, lm.cz, 7.8, 16, lookYaw);
 
-        // Evitar descarga innecesaria de catedral_calama.glb si no se solicitó verificación explícita
-        if (gltfLoader && typeof gltfLoader.load === 'function' && mapData._verifyGlb === true) {
+        // GLB Blender de la Catedral (fallback: modelo procedural si falla la carga)
+        if (gltfLoader && typeof gltfLoader.load === 'function') {
           gltfLoader.load(
             './assets/models/catedral_calama.glb',
             (gltf) => {
               if (!gltf || !gltf.scene) return;
-              const box3 = new THREE.Box3().setFromObject(gltf.scene);
+              const scene = gltf.scene;
+              scene.updateMatrixWorld(true);
+              let box3 = new THREE.Box3().setFromObject(scene);
               const size = new THREE.Vector3();
               box3.getSize(size);
-              if (size.y > 1 && size.x > 1) {
+              if (size.z > 1 && size.y > 1) {
+                // Normalizar: largo real 33,5 m, centrado XZ y suelo en y=0
+                scene.scale.setScalar(33.5 / size.z);
+                scene.updateMatrixWorld(true);
+                box3 = new THREE.Box3().setFromObject(scene);
+                const center = new THREE.Vector3();
+                box3.getCenter(center);
+                scene.position.x -= center.x;
+                scene.position.z -= center.z;
+                scene.position.y -= box3.min.y;
+                obj.clear();
+                obj.add(scene);
                 obj.userData.glbVerified = true;
+                obj.userData.glbLoaded = true;
               }
             },
             undefined,

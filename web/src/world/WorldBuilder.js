@@ -274,7 +274,7 @@ export function buildWorld(THREE, mapData, options = {}) {
 
   // 7. Región minera y hitos periféricos (Chuquicamata, Ministro Hales, Parque Eólico, Topáter)
   const miningRegion = options.includeMiningRegion
-    ? buildMiningRegion(THREE, colliderGrid)
+    ? buildMiningRegion(THREE, colliderGrid, options.gltfLoader || null)
     : null;
   if (miningRegion) root.add(miningRegion.group);
 

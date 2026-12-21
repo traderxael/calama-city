@@ -248,7 +248,32 @@ export function buildPitGeometry(THREE, pit, opts = {}) {
   return geo;
 }
 
-export function buildMiningRegion(THREE, colliderGrid = null) {
+/**
+ * Normaliza un GLB de vehículo Blender: lo gira para que el frente apunte
+ * a -Z local (convención del juego), lo escala a `length` metros en Z,
+ * centra XZ en el pivote y apoya el suelo en y=0.
+ */
+export function normalizeGlbVehicle(THREE, src, length = 13, flip = true) {
+  const holder = new THREE.Group();
+  holder.add(src);
+  if (flip) src.rotation.y = Math.PI;
+  holder.updateMatrixWorld(true);
+  let box = new THREE.Box3().setFromObject(holder);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  if (size.z > 0.01) src.scale.setScalar(length / size.z);
+  holder.updateMatrixWorld(true);
+  box = new THREE.Box3().setFromObject(holder);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  src.position.x -= center.x;
+  src.position.z -= center.z;
+  src.position.y -= box.min.y;
+  holder.updateMatrixWorld(true);
+  return holder;
+}
+
+export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null) {
   const group = new THREE.Group();
   group.name = 'RegionMineraYPeriferiaCalama';
   const sharedMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -358,19 +383,24 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
   addCylStatic(22, 38, 380, 14, fundX + 120, fundY + 190, fundZ + 60, 0xc7ccd1);
   addCylStatic(23, 24, 40, 14, fundX + 120, fundY + 350, fundZ + 60, 0xd1432a); // franja roja aviación
 
-  // Excavadora minera estática cargando en un banco sur del rajo (fusionada)
+  // Excavadora minera en un banco sur del rajo: grupo propio para poder
+  // reemplazar el fallback procedural por el GLB de Blender cuando cargue.
+  const excavatorGroup = new THREE.Group();
+  excavatorGroup.name = 'ExcavadoraChuquicamata';
+  group.add(excavatorGroup);
   {
     const s = 0.3;
     const rF = 1 - 0.85 * s;
-    const ex = CHUQUI.cx;
+    const ex = CHUQUI.cx + 260;
     const ez = CHUQUI.cz + CHUQUI.rz * rF;
     const ey = pitBowlY(CHUQUI, rF) + 1;
+    const exParts = [];
     const addPart = (geo, hex, x, y, z, rx2 = 0, ry2 = 0, rz2 = 0) => {
       if (rx2) geo.rotateX(rx2);
       if (ry2) geo.rotateY(ry2);
       if (rz2) geo.rotateZ(rz2);
       geo.translate(x, y, z);
-      staticParts.push(colorGeo(THREE, geo, hex));
+      exParts.push(colorGeo(THREE, geo, hex));
     };
     addPart(new THREE.BoxGeometry(16, 5, 30), 0x2a2d34, ex, ey + 2.5, ez); // orugas/chasis
     addPart(new THREE.BoxGeometry(15, 9, 18), 0xf2b705, ex, ey + 9, ez + 2); // cuerpo giratorio
@@ -378,6 +408,35 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     addPart(new THREE.BoxGeometry(4, 34, 5), 0xf2b705, ex + 3, ey + 22, ez - 12, -0.7); // pluma
     addPart(new THREE.BoxGeometry(3, 24, 4), 0xd99a06, ex + 3, ey + 18, ez - 26, 0.9); // brazo
     addPart(new THREE.BoxGeometry(10, 7, 12), 0x4a4438, ex + 3, ey + 6, ez - 34, 0.4); // balde
+    const exGeo = BufferGeometryUtils.mergeGeometries(exParts, false);
+    exGeo.computeBoundingSphere();
+    const exMesh = new THREE.Mesh(exGeo, sharedMat);
+    exMesh.name = 'ExcavadoraProcedural';
+    excavatorGroup.add(exMesh);
+    excavatorGroup.userData.anchor = { x: ex, y: ey, z: ez };
+  }
+
+  // Bus minero estacionado en el Mirador Sur (fallback procedural, swap por GLB)
+  const busGroup = new THREE.Group();
+  busGroup.name = 'BusMineroMirador';
+  {
+    const bx = CHUQUI.cx + 230;
+    const bz = CHUQUI.cz + CHUQUI.rz + 260;
+    busGroup.position.set(bx, elevationAt(bx, bz), bz);
+    busGroup.rotation.y = Math.PI; // frente local -Z -> sur (+Z, hacia la ciudad)
+    const busParts = [];
+    const bAdd = (w, h, d, x, y, z, hex) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      busParts.push(colorGeo(THREE, g, hex));
+    };
+    bAdd(2.6, 2.6, 12.5, 0, 1.95, 0, 0xeef1f4);
+    bAdd(2.68, 0.55, 12.52, 0, 1.25, 0, 0xe07a24);
+    bAdd(2.3, 1.15, 0.25, 0, 2.45, -6.28, 0x1c3144);
+    const busGeo = BufferGeometryUtils.mergeGeometries(busParts, false);
+    busGeo.computeBoundingSphere();
+    busGroup.add(new THREE.Mesh(busGeo, sharedMat));
+    group.add(busGroup);
   }
 
   // 3. Mina Ministro Hales (Codelco) a escala OSM real + planta al este de Chuqui
@@ -481,6 +540,35 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     return { ...orb, mesh };
   });
 
+  // Swap por GLB Blender (CAEX, excavadora, bus) con fallback procedural
+  if (gltfLoader && typeof gltfLoader.load === 'function') {
+    gltfLoader.load('./assets/models/caex.glb', (gltf) => {
+      if (!gltf?.scene) return;
+      for (const u of caexUnits) {
+        const holder = normalizeGlbVehicle(THREE, gltf.scene.clone(true), 13);
+        u.mesh.clear();
+        u.mesh.add(holder);
+        u.mesh.userData.glbLoaded = true;
+      }
+    }, undefined, () => {});
+    gltfLoader.load('./assets/models/excavadora.glb', (gltf) => {
+      if (!gltf?.scene) return;
+      const anchor = excavatorGroup.userData.anchor || { x: CHUQUI.cx, y: 0, z: CHUQUI.cz };
+      const holder = normalizeGlbVehicle(THREE, gltf.scene, 34);
+      holder.position.set(anchor.x, anchor.y, anchor.z);
+      excavatorGroup.clear();
+      excavatorGroup.add(holder);
+      excavatorGroup.userData.glbLoaded = true;
+    }, undefined, () => {});
+    gltfLoader.load('./assets/models/bus_minero.glb', (gltf) => {
+      if (!gltf?.scene) return;
+      const holder = normalizeGlbVehicle(THREE, gltf.scene, 12.5);
+      busGroup.clear();
+      busGroup.add(holder);
+      busGroup.userData.glbLoaded = true;
+    }, undefined, () => {});
+  }
+
   // Colisiones: caseta del mirador, ruta minera (consultas viales) y Topáter
   if (colliderGrid) {
     const mz2 = CHUQUI.cz + CHUQUI.rz + 180;
@@ -522,5 +610,7 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     halesOutline: { cx: HALES.cx, cz: HALES.cz, rx: HALES.rx, rz: HALES.rz },
     caexCount: caexUnits.length,
     caexUnits,
+    excavatorGroup,
+    busGroup,
   };
 }

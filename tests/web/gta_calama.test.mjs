@@ -71,7 +71,7 @@ test('buildMiningRegion creates NaN-free Chuquicamata, Ministro Hales, Wind Farm
       }
     }
   });
-  assert.ok(meshCount >= 10 && meshCount <= 22, `Unexpected mining region mesh count: ${meshCount}`);
+  assert.ok(meshCount >= 10 && meshCount <= 24, `Unexpected mining region mesh count: ${meshCount}`);
 
   // Update CAEX & wind turbines
   reg.update(1.0, 1.8);
