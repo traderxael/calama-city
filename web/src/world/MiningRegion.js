@@ -1,5 +1,5 @@
 import * as BufferGeometryUtils from '../../vendor/BufferGeometryUtils.js';
-import { CHUQUI, HALES } from './TerrainNorth.js';
+import { CHUQUI, HALES, ROUTE24_POINTS, elevationAt, pitBowlY } from './TerrainNorth.js';
 
 export { CHUQUI, HALES };
 
@@ -105,78 +105,147 @@ function buildCaexTruck(THREE, sharedMat) {
   return g;
 }
 
-function buildTerracedPit(THREE, cx, cz, outerRx, outerRz, tiers, maxH, palette) {
-  const parts = [];
-  // Anillos escalonados desde el borde exterior (torta/berma) hacia el fondo turquesa-cobre
-  for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1);
-    const rxOut = outerRx * (1.0 - t * 0.62);
-    const rzOut = outerRz * (1.0 - t * 0.62);
-    const rxIn = Math.max(45, outerRx * (1.0 - (t + 0.08) * 0.64));
-    const rzIn = Math.max(35, outerRz * (1.0 - (t + 0.08) * 0.64));
-    const clampedH = Math.max(3.5, Math.min(maxH, t < 0.16 ? 12 + (t / 0.16) * (maxH - 12) : maxH * (1 - (t - 0.16) / 0.92)));
-    const color = palette[i % palette.length];
-    // Anfiteatro hueco escalonado (solo caras exteriores + terraza superior, sin tapas internas)
-    const segs = 32;
-    const pos = [];
-    const nrm = [];
-    const col = [];
-    const c = new THREE.Color(color);
-    const cDark = new THREE.Color(color).multiplyScalar(0.76);
-    const pushTri = (ax, ay, az, bx, by, bz, cxp, cyp, czp, clr) => {
-      pos.push(ax, ay, az, bx, by, bz, cxp, cyp, czp);
-      const ux = bx - ax, uy = by - ay, uz = bz - az;
-      const vx = cxp - ax, vy = cyp - ay, vz = czp - az;
-      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      nx /= nl; ny /= nl; nz /= nl;
-      for (let k = 0; k < 3; k++) {
-        nrm.push(nx, ny, nz);
-        col.push(clr.r, clr.g, clr.b);
-      }
-    };
 
-    const yTop = clampedH;
-    const yBase = 0;
-    for (let s = 0; s < segs; s++) {
-      const a0 = (s / segs) * Math.PI * 2;
-      const a1 = ((s + 1) / segs) * Math.PI * 2;
-      const ox0 = cx + Math.cos(a0) * rxOut, oz0 = cz + Math.sin(a0) * rzOut;
-      const ox1 = cx + Math.cos(a1) * rxOut, oz1 = cz + Math.sin(a1) * rzOut;
-      const ix0 = cx + Math.cos(a0) * rxIn, iz0 = cz + Math.sin(a0) * rzIn;
-      const ix1 = cx + Math.cos(a1) * rxIn, iz1 = cz + Math.sin(a1) * rzIn;
+/**
+ * Grafo sintético de la Ruta 24 (ida y vuelta): nodos cada ~1000 m desde el
+ * borde urbano hasta el Mirador Sur de Chuquicamata, con offset para anexar
+ * al grafo OSM existente. roadIdx=-1 marca la ruta minera.
+ */
+export function route24Graph(baseNode = 0) {
+  const pts = [];
+  for (let i = 0; i < ROUTE24_POINTS.length - 1; i++) {
+    const [ax, az] = ROUTE24_POINTS[i];
+    const [bx, bz] = ROUTE24_POINTS[i + 1];
+    const len = Math.hypot(bx - ax, bz - az);
+    const steps = Math.max(1, Math.round(len / 1000));
+    for (let s = 0; s < steps; s++) {
+      pts.push([ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps]);
+    }
+  }
+  pts.push(ROUTE24_POINTS[ROUTE24_POINTS.length - 1]);
+  const nodes = [];
+  for (const [x, z] of pts) nodes.push(x, z);
+  const edges = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    edges.push([baseNode + i, baseNode + i + 1, -1, 0]);
+    edges.push([baseNode + i + 1, baseNode + i, -1, 0]);
+  }
+  return { nodes, edges, points: pts };
+}
 
-      // Cara superior de la terraza (banco)
-      pushTri(ox0, yTop, oz0, ox1, yTop, oz1, ix1, yTop, iz1, c);
-      pushTri(ox0, yTop, oz0, ix1, yTop, iz1, ix0, yTop, iz0, c);
-      // Cara exterior escalonada del banco
-      if (i === 0) {
-        const slopeX0 = cx + Math.cos(a0) * rxOut * 1.24;
-        const slopeZ0 = cz + Math.sin(a0) * rzOut * 1.24;
-        const slopeX1 = cx + Math.cos(a1) * rxOut * 1.24;
-        const slopeZ1 = cz + Math.sin(a1) * rzOut * 1.24;
-        pushTri(slopeX0, yBase, slopeZ0, slopeX1, yBase, slopeZ1, ox1, yTop, oz1, cDark);
-        pushTri(slopeX0, yBase, slopeZ0, ox1, yTop, oz1, ox0, yTop, oz0, cDark);
-      } else {
-        const prevY = Math.max(4, maxH * (1 - Math.max(0, t - 0.16 - 1 / (tiers - 1)) / 0.92));
-        if (prevY > yTop) {
-          pushTri(ox0, yTop, oz0, ox1, yTop, oz1, ox1, prevY, oz1, cDark);
-          pushTri(ox0, yTop, oz0, ox1, prevY, oz1, ox0, prevY, oz0, cDark);
-        }
-      }
-      // Cara interior cayendo al banco siguiente
-      if (i === tiers - 1) {
-        // Fondo mineral del rajo
-        pushTri(ix0, yTop - 1.5, iz0, ix1, yTop - 1.5, iz1, cx, yTop - 1.5, cz, new THREE.Color(0x2d7b74));
+/**
+ * Rajo aterrazado realista en UNA sola geometría fusionada: bancos elípticos
+ * que descienden siguiendo pitBowlY (misma función del suelo jugable),
+ * con color por profundidad (ocre -> gris -> turquesa cobre) y variación
+ * angular determinista. Incluye falda exterior que empalma con el terreno.
+ */
+export function buildPitGeometry(THREE, pit, opts = {}) {
+  const benches = opts.benches ?? Math.max(14, Math.round(pit.depthM / 20));
+  const segs = opts.segs ?? 64;
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const stops = [
+    [0, new THREE.Color(0xc2996f)],
+    [0.35, new THREE.Color(0xa2744d)],
+    [0.65, new THREE.Color(0x6f6a58)],
+    [0.85, new THREE.Color(0x3f8176)],
+    [1, new THREE.Color(0x2f6c68)],
+  ];
+  const colorAt = (s, seg, bench) => {
+    let c = stops[stops.length - 1][1];
+    for (let i = 1; i < stops.length; i++) {
+      if (s <= stops[i][0]) {
+        const [s0, c0] = stops[i - 1];
+        const [s1, c1] = stops[i];
+        c = c0.clone().lerp(c1, (s - s0) / Math.max(0.001, s1 - s0));
+        break;
       }
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    parts.push(geo);
+    const h = Math.sin(seg * 127.1 + bench * 311.7) * 43758.5453;
+    const f = 0.9 + 0.18 * (h - Math.floor(h));
+    return new THREE.Color(c.r * f, c.g * f, c.b * f);
+  };
+  const pushTri = (A, B, C, clr, mode) => {
+    const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
+    const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const wantInward = mode === 'inward';
+    const dot =
+      mode === 'up'
+        ? ny
+        : nx * (pit.cx - (A[0] + B[0] + C[0]) / 3) + nz * (pit.cz - (A[2] + B[2] + C[2]) / 3);
+    let P = A, Q = B, R = C;
+    if (dot < 0) {
+      Q = C; R = B;
+      nx = -nx; ny = -ny; nz = -nz;
+    }
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    for (const P2 of [P, Q, R]) {
+      positions.push(P2[0], P2[1], P2[2]);
+      normals.push(nx / nl, ny / nl, nz / nl);
+      colors.push(clr.r, clr.g, clr.b);
+    }
+    void wantInward;
+  };
+  const pt = (rFrac, a, y) => [pit.cx + Math.cos(a) * pit.rx * rFrac, y, pit.cz + Math.sin(a) * pit.rz * rFrac];
+
+  for (let b = 0; b < benches; b++) {
+    const s0 = b / benches;
+    const s1 = (b + 1) / benches;
+    const r0 = 1 - 0.85 * s0;
+    const r1 = 1 - 0.85 * s1;
+    const rT = r0 + (r1 - r0) * 0.55;
+    const y0 = pitBowlY(pit, r0) + 1;
+    const yT = pitBowlY(pit, rT) + 1;
+    const y1 = pitBowlY(pit, r1) + 1;
+    const cTread = colorAt(s0, 0, b);
+    const cRiser = colorAt(s1, 0, b).multiplyScalar(0.72);
+    for (let sgi = 0; sgi < segs; sgi++) {
+      const a0 = (sgi / segs) * Math.PI * 2;
+      const a1 = ((sgi + 1) / segs) * Math.PI * 2;
+      const o0 = pt(r0, a0, y0), o1 = pt(r0, a1, y0);
+      const m0 = pt(rT, a0, yT), m1 = pt(rT, a1, yT);
+      const i0 = pt(r1, a0, y1), i1 = pt(r1, a1, y1);
+      const ct = colorAt(s0, sgi, b);
+      const cr = colorAt(s1, sgi, b).multiplyScalar(0.72);
+      void cTread; void cRiser;
+      pushTri(o0, o1, m1, ct, 'up');
+      pushTri(o0, m1, m0, ct, 'up');
+      pushTri(m0, m1, i1, cr, 'inward');
+      pushTri(m0, i1, i0, cr, 'inward');
+    }
   }
-  return parts;
+  // Fondo mineral plano
+  const yBot = pitBowlY(pit, 0.15) + 1;
+  const cBot = new THREE.Color(0x2d7b74);
+  for (let sgi = 0; sgi < segs; sgi++) {
+    const a0 = (sgi / segs) * Math.PI * 2;
+    const a1 = ((sgi + 1) / segs) * Math.PI * 2;
+    pushTri(pt(0.15, a0, yBot), pt(0.15, a1, yBot), [pit.cx, yBot, pit.cz], cBot, 'up');
+  }
+  // Falda exterior: empalma el borde del rajo con el terreno circundante
+  for (let sgi = 0; sgi < segs; sgi++) {
+    const a0 = (sgi / segs) * Math.PI * 2;
+    const a1 = ((sgi + 1) / segs) * Math.PI * 2;
+    const in0 = pt(1.0, a0, pitBowlY(pit, 1) + 1);
+    const in1 = pt(1.0, a1, pitBowlY(pit, 1) + 1);
+    const out0raw = pt(1.18, a0, 0);
+    const out1raw = pt(1.18, a1, 0);
+    const out0 = [out0raw[0], elevationAt(out0raw[0], out0raw[2]) + 0.6, out0raw[2]];
+    const out1 = [out1raw[0], elevationAt(out1raw[0], out1raw[2]) + 0.6, out1raw[2]];
+    const cApron = new THREE.Color(0xc7a075).multiplyScalar(0.92 + 0.12 * Math.abs(Math.sin(sgi * 2.3)));
+    pushTri(out0, out1, in1, cApron, 'up');
+    pushTri(out0, in1, in0, cApron, 'up');
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  return geo;
 }
 
 export function buildMiningRegion(THREE, colliderGrid = null) {
@@ -200,15 +269,52 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     line.translate((ax + bx) * 0.5, 0.05, (az + bz) * 0.5);
     staticParts.push(colorGeo(THREE, line, 0xe8c448));
   };
-  addRoadStrip(1005, -3250, 1050, -4240, 20);
-  addRoadStrip(1025, -3720, 640, -3760, 15);
+  // Cinta vial elevada: sigue elevationAt en cada vértice (la Ruta 24 sube ~600 m)
+  const addElevatedRoad = (pts, width = 16, hex = 0x3b3e45) => {
+    const pos = [];
+    const nrm = [];
+    const col = [];
+    const c = new THREE.Color(hex);
+    const pushTri = (A, B, C) => {
+      const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2];
+      const vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (ny < 0) { const t = B; B = C; C = t; nx = -nx; ny = -ny; nz = -nz; }
+      const nl = Math.hypot(nx, ny, nz) || 1;
+      for (const P of [A, B, C]) {
+        pos.push(P[0], P[1], P[2]);
+        nrm.push(nx / nl, ny / nl, nz / nl);
+        col.push(c.r, c.g, c.b);
+      }
+    };
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [ax, az] = pts[i];
+      const [bx, bz] = pts[i + 1];
+      const dx = bx - ax, dz = bz - az;
+      const len = Math.hypot(dx, dz) || 1;
+      const px = (-dz / len) * (width / 2);
+      const pz = (dx / len) * (width / 2);
+      const AL = [ax + px, elevationAt(ax + px, az + pz) + 0.18, az + pz];
+      const AR = [ax - px, elevationAt(ax - px, az - pz) + 0.18, az - pz];
+      const BL = [bx + px, elevationAt(bx + px, bz + pz) + 0.18, bz + pz];
+      const BR = [bx - px, elevationAt(bx - px, bz - pz) + 0.18, bz - pz];
+      pushTri(AL, AR, BR);
+      pushTri(AL, BR, BL);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    staticParts.push(geo);
+  };
+  addElevatedRoad(route24Graph(0).points, 18);
+  addElevatedRoad([[620, -10900], [2400, -11800], [2350, -9008]], 12, 0x4a4d52); // acceso Ministro Hales
+  addElevatedRoad([[2801, -17393], [3900, -17150], [4750, -17350], [5400, -17600]], 12, 0x4a4d52); // spur planta MH
   addRoadStrip(2150, -2450, 3360, -1450, 12, 0x8b7355); // camino de ripio Parque Eólico
   addRoadStrip(2000, 260, 2605, 260, 12, 0x555860); // acceso Obelisco Topáter
 
-  // 2. Rajo Abierto Chuquicamata (1050, -4850) — caldera elevada aterrazada visible desde toda la ciudad
-  const chuquiPalette = [0xc2996f, 0xb5865a, 0xa2744d, 0x8f6645, 0x7b6550, 0x5e7668, 0x3f8176, 0x2f6c68];
-  const chuquiParts = buildTerracedPit(THREE, 1050, -4850, 620, 440, 8, 86, chuquiPalette);
-  staticParts.push(...chuquiParts);
+  // 2. Rajo Abierto Chuquicamata a escala real (ver TerrainNorth.CHUQUI)
+  staticParts.push(buildPitGeometry(THREE, CHUQUI));
 
   // Tortas de estéril + caseta Mirador Patio 7 + planta concentradora + chimenea histórica
   const addBoxStatic = (w, h, d, x, y, z, hex, rotY = 0) => {
@@ -223,33 +329,72 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     staticParts.push(colorGeo(THREE, c, hex));
   };
 
-  // Tortas de estéril al oeste/norte de Chuqui
-  addCylStatic(110, 270, 118, 10, 310, 59, -5180, 0xaa835c);
-  addCylStatic(95, 240, 102, 9, 1740, 51, -5140, 0xb79067);
-  addCylStatic(80, 195, 78, 9, 1080, 39, -5620, 0x997352);
+  // Tortas de estéril gigantes al oeste/este/norte del rajo real
+  const torta = (rt, rb, h, x, z, hex) => addCylStatic(rt, rb, h, 12, x, elevationAt(x, z) + h / 2 - 4, z, hex);
+  torta(380, 820, 230, CHUQUI.cx - CHUQUI.rx - 950, CHUQUI.cz - 700, 0xaa835c);
+  torta(320, 700, 195, CHUQUI.cx + CHUQUI.rx + 850, CHUQUI.cz + 500, 0xb79067);
+  torta(280, 620, 170, CHUQUI.cx - 400, CHUQUI.cz - CHUQUI.rz - 800, 0x997352);
 
-  // Mirador Sur + Caseta de Control Patio 7 (al pie del rajo, accesible por Ruta CH-24)
-  addBoxStatic(42, 4.5, 16, 1050, 2.25, -4248, 0x545961);
-  addBoxStatic(18, 9.5, 10, 1025, 9.25, -4248, 0xd98026);
-  addBoxStatic(16, 3.2, 10.4, 1025, 10.8, -4248, 0x203546); // ventanal panorámico Patio 7
-  addBoxStatic(22, 6.2, 0.8, 1070, 7.6, -4240, 0xd85322); // letrero Chuquicamata Codelco
-  addBoxStatic(0.9, 6, 0.9, 1061, 3, -4240, 0x33373d);
-  addBoxStatic(0.9, 6, 0.9, 1079, 3, -4240, 0x33373d);
+  // Mirador Sur + Caseta de Control Patio 7 (borde sur real, accesible por Ruta 24)
+  const mirZ = CHUQUI.cz + CHUQUI.rz + 180;
+  const mirY = elevationAt(CHUQUI.cx, mirZ);
+  addBoxStatic(180, 5, 60, CHUQUI.cx, mirY + 2.5, mirZ, 0x545961);
+  addBoxStatic(70, 22, 36, CHUQUI.cx - 90, mirY + 16, mirZ + 10, 0xd98026);
+  addBoxStatic(62, 8, 38, CHUQUI.cx - 90, mirY + 24, mirZ + 10, 0x203546); // ventanal panorámico Patio 7
+  addBoxStatic(90, 18, 3, CHUQUI.cx + 110, mirY + 14, mirZ - 20, 0xd85322); // letrero Chuquicamata Codelco
+  addBoxStatic(3, 16, 3, CHUQUI.cx + 75, mirY + 8, mirZ - 20, 0x33373d);
+  addBoxStatic(3, 16, 3, CHUQUI.cx + 145, mirY + 8, mirZ - 20, 0x33373d);
+  // Baranda del mirador sobre el borde (segmentos cortos, sin collider continuo)
+  for (let i = -4; i <= 4; i++) {
+    if (i === 0) continue;
+    addBoxStatic(34, 3.2, 1.6, CHUQUI.cx + i * 38, mirY + 1.6, CHUQUI.cz + CHUQUI.rz + 26, 0x8a95a0);
+  }
 
-  // Fundición y chimenea industrial de Chuquicamata
-  addBoxStatic(105, 32, 48, 1680, 16, -4450, 0x6c737d);
-  addCylStatic(6.5, 11.5, 128, 12, 1710, 64, -4420, 0xc7ccd1);
-  addCylStatic(6.9, 7.2, 14, 12, 1710, 118, -4420, 0xd1432a); // franja roja aviación
+  // Fundición y chimenea industrial al este del rajo
+  const fundX = CHUQUI.cx + CHUQUI.rx + 1100;
+  const fundZ = CHUQUI.cz + 1300;
+  const fundY = elevationAt(fundX, fundZ);
+  addBoxStatic(420, 85, 190, fundX, fundY + 42, fundZ, 0x6c737d);
+  addCylStatic(22, 38, 380, 14, fundX + 120, fundY + 190, fundZ + 60, 0xc7ccd1);
+  addCylStatic(23, 24, 40, 14, fundX + 120, fundY + 350, fundZ + 60, 0xd1432a); // franja roja aviación
 
-  // 3. Mina Ministro Hales (Codelco — Sector Loma Negra, 420, -3950)
-  const halesPalette = [0xc8a47c, 0xa87d56, 0x866549, 0x6b5c4d, 0x45746e];
-  staticParts.push(...buildTerracedPit(THREE, 420, -3950, 215, 165, 5, 42, halesPalette));
-  // Icónico domo blanco de concentrado + correa cubierta
-  const dome = new THREE.SphereGeometry(42, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
-  dome.translate(650, 0, -3840);
+  // Excavadora minera estática cargando en un banco sur del rajo (fusionada)
+  {
+    const s = 0.3;
+    const rF = 1 - 0.85 * s;
+    const ex = CHUQUI.cx;
+    const ez = CHUQUI.cz + CHUQUI.rz * rF;
+    const ey = pitBowlY(CHUQUI, rF) + 1;
+    const addPart = (geo, hex, x, y, z, rx2 = 0, ry2 = 0, rz2 = 0) => {
+      if (rx2) geo.rotateX(rx2);
+      if (ry2) geo.rotateY(ry2);
+      if (rz2) geo.rotateZ(rz2);
+      geo.translate(x, y, z);
+      staticParts.push(colorGeo(THREE, geo, hex));
+    };
+    addPart(new THREE.BoxGeometry(16, 5, 30), 0x2a2d34, ex, ey + 2.5, ez); // orugas/chasis
+    addPart(new THREE.BoxGeometry(15, 9, 18), 0xf2b705, ex, ey + 9, ez + 2); // cuerpo giratorio
+    addPart(new THREE.BoxGeometry(8, 7, 9), 0x1c3144, ex - 5, ey + 15, ez - 4); // cabina
+    addPart(new THREE.BoxGeometry(4, 34, 5), 0xf2b705, ex + 3, ey + 22, ez - 12, -0.7); // pluma
+    addPart(new THREE.BoxGeometry(3, 24, 4), 0xd99a06, ex + 3, ey + 18, ez - 26, 0.9); // brazo
+    addPart(new THREE.BoxGeometry(10, 7, 12), 0x4a4438, ex + 3, ey + 6, ez - 34, 0.4); // balde
+  }
+
+  // 3. Mina Ministro Hales (Codelco) a escala OSM real + planta al este de Chuqui
+  staticParts.push(buildPitGeometry(THREE, HALES));
+  // Garita en el acceso este del rajo Hales
+  const garX = HALES.cx + HALES.rx + 240;
+  const garY = elevationAt(garX, HALES.cz);
+  addBoxStatic(36, 14, 22, garX, garY + 7, HALES.cz, 0xe07a24);
+  // Planta concentradora MH (domo blanco + correa cubierta) al este del rajo Chuqui
+  const plantX = 5400;
+  const plantZ = -17600;
+  const plantY = elevationAt(plantX, plantZ);
+  const dome = new THREE.SphereGeometry(95, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52);
+  dome.translate(plantX, plantY, plantZ);
   staticParts.push(colorGeo(THREE, dome, 0xe8edf2));
-  addBoxStatic(210, 7, 6.5, 555, 12, -3840, 0x8a95a0, 0.08);
-  addBoxStatic(14, 5, 8, 668, 2.5, -3752, 0xe07a24); // garita acceso Ministro Hales
+  addBoxStatic(520, 22, 34, plantX - 330, plantY + 26, plantZ + 30, 0x8a95a0, 0.1); // correa cubierta
+  addBoxStatic(260, 45, 120, plantX + 260, plantY + 22, plantZ - 160, 0x6c737d); // nave de proceso
 
   // 4. Obelisco / Memorial Batalla de Topáter (2650, 260)
   addCylStatic(24, 26, 0.6, 16, 2650, 0.3, 260, 0xb8a58c); // explanada
@@ -304,13 +449,31 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     return m;
   });
 
-  // 5 Camiones gigantes CAEX circulando por las terrazas de Chuquicamata y Ministro Hales
+  // Flota CAEX por niveles de los rajos reales (~6 m/s lineales, radios reales)
+  const orbitFor = (pit, s, dir, angle, kmh = 22) => {
+    const rF = 1 - 0.85 * s;
+    const rx = pit.rx * rF;
+    const rz = pit.rz * rF;
+    const linear = (kmh * 1000) / 3600;
+    const approxCirc = Math.PI * (rx + rz); // ~perímetro elíptico simplificado
+    return {
+      cx: pit.cx, cz: pit.cz, rx, rz,
+      y: pitBowlY(pit, rF) + 1,
+      speed: dir * ((2 * Math.PI * linear) / Math.max(100, approxCirc)),
+      angle,
+    };
+  };
   const caexOrbits = [
-    { cx: 1050, cz: -4850, rx: 470, rz: 335, y: 71, speed: 0.055, angle: 0.0 },
-    { cx: 1050, cz: -4850, rx: 380, rz: 270, y: 55, speed: -0.048, angle: 2.1 },
-    { cx: 1050, cz: -4850, rx: 300, rz: 210, y: 39, speed: 0.062, angle: 4.0 },
-    { cx: 1050, cz: -4850, rx: 560, rz: 395, y: 84, speed: 0.036, angle: 1.1 },
-    { cx: 420, cz: -3950, rx: 165, rz: 125, y: 36, speed: 0.075, angle: 0.5 },
+    orbitFor(CHUQUI, 0.08, 1, 0.4),
+    orbitFor(CHUQUI, 0.2, -1, 2.2),
+    orbitFor(CHUQUI, 0.32, 1, 4.1),
+    orbitFor(CHUQUI, 0.44, -1, 1.3),
+    orbitFor(CHUQUI, 0.56, 1, 5.0),
+    orbitFor(CHUQUI, 0.68, -1, 3.3),
+    orbitFor(CHUQUI, 0.82, 1, 0.9),
+    orbitFor(HALES, 0.15, 1, 0.5),
+    orbitFor(HALES, 0.45, -1, 2.8),
+    orbitFor(HALES, 0.75, 1, 4.4),
   ];
   const caexUnits = caexOrbits.map((orb) => {
     const mesh = buildCaexTruck(THREE, sharedMat);
@@ -318,10 +481,18 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     return { ...orb, mesh };
   });
 
-  // Registrar colisiones mínimas de edificios/explanadas accesibles
+  // Colisiones: caseta del mirador, ruta minera (consultas viales) y Topáter
   if (colliderGrid) {
-    colliderGrid.addPolygon([1016, -4253, 1034, -4253, 1034, -4243, 1016, -4243], { kind: 'mine_patio7' });
+    const mz2 = CHUQUI.cz + CHUQUI.rz + 180;
+    colliderGrid.addPolygon([
+      CHUQUI.cx - 125, mz2 - 8, CHUQUI.cx - 55, mz2 - 8,
+      CHUQUI.cx - 55, mz2 + 28, CHUQUI.cx - 125, mz2 + 28,
+    ], { kind: 'mine_patio7' });
     colliderGrid.addPolygon([2644, 254, 2656, 254, 2656, 266, 2644, 266], { kind: 'topater_obelisk' });
+    const rpts = route24Graph(0).points;
+    for (let i = 0; i < rpts.length - 1; i++) {
+      colliderGrid.addRoadSegment(rpts[i][0], rpts[i][1], rpts[i + 1][0], rpts[i + 1][1], { n: 'Ruta 24 Minera', w: 18 });
+    }
   }
 
   // Inicializar posiciones de CAEX
@@ -347,7 +518,9 @@ export function buildMiningRegion(THREE, colliderGrid = null) {
     group,
     update,
     landmarks: EXPANDED_LANDMARKS,
-    pitOutline: { cx: 1050, cz: -4850, rx: 620, rz: 440 },
-    halesOutline: { cx: 420, cz: -3950, rx: 215, rz: 165 },
+    pitOutline: { cx: CHUQUI.cx, cz: CHUQUI.cz, rx: CHUQUI.rx, rz: CHUQUI.rz },
+    halesOutline: { cx: HALES.cx, cz: HALES.cz, rx: HALES.rx, rz: HALES.rz },
+    caexCount: caexUnits.length,
+    caexUnits,
   };
 }

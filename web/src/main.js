@@ -13,7 +13,7 @@ import { MissionSystem } from './core/MissionSystem.js';
 import { GameClock } from './core/GameClock.js';
 import { EarthquakeSystem } from './core/EarthquakeSystem.js';
 import { CALAMA_NEWS_ITEMS, pickNpcLine } from './core/CalamaNews.js';
-import { EXPANDED_LANDMARKS } from './world/MiningRegion.js';
+import { EXPANDED_LANDMARKS, route24Graph } from './world/MiningRegion.js';
 import { elevationAt } from './world/TerrainNorth.js';
 import { createAtmosphereFX } from './world/AtmosphereFX.js';
 
@@ -76,6 +76,13 @@ async function initCalamaCity() {
     const mapData = await resp.json();
     // Agregar hitos mineros/energía/historia a la lista de búsqueda, GPS y misiones
     mapData.landmarks = [...(mapData.landmarks || []), ...EXPANDED_LANDMARKS];
+
+    // Anexar la Ruta 24 minera real (ciudad -> Chuquicamata) al grafo vial OSM
+    if (mapData.graph) {
+      const r24 = route24Graph(Math.floor(mapData.graph.nodes.length / 2));
+      mapData.graph.nodes.push(...r24.nodes);
+      mapData.graph.edges.push(...r24.edges);
+    }
 
     if (loadingStatusEl) loadingStatusEl.textContent = 'Construyendo Calama, minas, parque eólico e hitos 3D...';
     const canvas = document.getElementById('game-canvas');
