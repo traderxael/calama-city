@@ -139,7 +139,7 @@ export function createAtmosphereFX(THREE) {
     beamMat.color.setHex(colorHex);
   };
 
-  const update = (dt, elapsedSec, focusX, focusZ, clock, lights, world, quakeDustBoost = 0) => {
+  const update = (dt, elapsedSec, focusX, focusZ, clock, lights, world, quakeDustBoost = 0, weatherData = null) => {
     const hour = clock.hour;
     const elev = clock.sunElevation;
     const ang = ((hour - 6) / 24) * Math.PI * 2;
@@ -245,9 +245,12 @@ export function createAtmosphereFX(THREE) {
     skyDome.position.set(focusX, 0, focusZ);
     stars.position.set(focusX, 0, focusZ);
 
-    // Partículas de polvo y viento vespertino de Calama
-    const windSpeed = (clock.isAfternoonWind ? 18 : 6.5) + quakeDustBoost * 24;
-    dustMat.opacity = Math.min(0.68, (clock.isAfternoonWind ? 0.34 : 0.15) + quakeDustBoost * 0.26);
+    // Partículas de polvo y viento: real de Open-Meteo si está disponible
+    const liveWind = Number(weatherData?.windKmh);
+    const baseWind = Number.isFinite(liveWind) ? Math.max(2, liveWind) : clock.isAfternoonWind ? 18 : 6.5;
+    const windSpeed = baseWind + quakeDustBoost * 24;
+    const windOpacityFactor = Math.max(0.35, Math.min(1.7, baseWind / 18));
+    dustMat.opacity = Math.min(0.68, (clock.isAfternoonWind ? 0.34 : 0.15) * windOpacityFactor + quakeDustBoost * 0.26);
     const arr = dustGeo.attributes.position.array;
     for (let i = 0; i < dustCount; i++) {
       let px = arr[i * 3] - windSpeed * dt;

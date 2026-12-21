@@ -61,6 +61,7 @@ export class HUDController {
     this.periodEl = doc.getElementById('hud-period');
     this.dateEl = doc.getElementById('hud-date');
     this.quakeCdEl = doc.getElementById('hud-quake-cd');
+    this.weatherEl = doc.getElementById('hud-weather');
     this.nextMonthBtn = doc.getElementById('btn-next-month');
     this.quakeAlertEl = doc.getElementById('quake-alert');
     this.quakeAlertTitleEl = doc.getElementById('quake-alert-title');
@@ -360,6 +361,18 @@ export class HUDController {
     if (this.periodEl) this.periodEl.textContent = clock.getPeriodLabel();
     if (this.dateEl) this.dateEl.textContent = clock.formatDate();
     if (this.quakeCdEl) this.quakeCdEl.textContent = `Sismo en ${clock.daysUntilQuake}d`;
+  }
+
+  setWeatherUI(data) {
+    if (!this.weatherEl) return;
+    const temp = Number(data?.tempC);
+    const wind = Number(data?.windKmh);
+    if (!data || !Number.isFinite(temp) || !Number.isFinite(wind)) {
+      this.weatherEl.hidden = true;
+      return;
+    }
+    this.weatherEl.hidden = false;
+    this.weatherEl.textContent = `Clima real en Calama: ${Math.round(temp)}°C · viento ${Math.round(wind)} km/h`;
   }
 
   setQuakeBanner(quakeState) {

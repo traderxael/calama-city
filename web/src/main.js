@@ -16,6 +16,7 @@ import { CALAMA_NEWS_ITEMS, pickNpcLine } from './core/CalamaNews.js';
 import { EXPANDED_LANDMARKS, route24Graph } from './world/MiningRegion.js';
 import { elevationAt } from './world/TerrainNorth.js';
 import { createAtmosphereFX } from './world/AtmosphereFX.js';
+import { WeatherLive } from './core/WeatherLive.js';
 
 const TIME_PRESETS = [
   {
@@ -137,6 +138,11 @@ async function initCalamaCity() {
         hudRef?.showToast(`Sismo finalizado (M ${ev.magnitude.toFixed(1)}). Revisa Radio El Loa.`, 3200);
       },
     });
+    // Clima real de Calama (Open-Meteo, sin clave); fallback simulado si falla
+    const weatherLive = new WeatherLive();
+    let currentWeather = null;
+    let weatherTimer = 0;
+
     const clock = new GameClock({
       hour: saved?.clock?.hour ?? 10.5,
       day: saved?.clock?.day ?? 1,
@@ -606,7 +612,7 @@ async function initCalamaCity() {
         const quakeState = earthquakes.update(dt);
 
         world.propsCtrl.updateSignalPhase(elapsedSec);
-        world.miningRegion?.update(dt, clock.isAfternoonWind ? 1.85 : 1.0);
+        world.miningRegion?.update(dt, weatherLive.windFactor(currentWeather) ?? (clock.isAfternoonWind ? 1.85 : 1.0));
         traffic.setQuakeIntensity(quakeState.intensity);
         traffic.update(dt, focus.x, focus.z, elapsedSec, world.colliderGrid);
         camCtrl.update(dt, focus);
@@ -618,7 +624,7 @@ async function initCalamaCity() {
           camera.rotation.z += quakeState.shakeRoll;
         }
 
-        atmo.update(dt, elapsedSec, focus.x, focus.z, clock, { scene, sunLight, hemiLight }, world, quakeState.dustBoost);
+        atmo.update(dt, elapsedSec, focus.x, focus.z, clock, { scene, sunLight, hemiLight }, world, quakeState.dustBoost, currentWeather);
 
         audio.update(dt, {
           inVehicle: focus.inVehicle,
@@ -630,6 +636,16 @@ async function initCalamaCity() {
 
         hud.setClockUI(clock);
         hud.setQuakeBanner(quakeState);
+
+        // Refresco periódico del clima real (cacheado 10 min en WeatherLive)
+        weatherTimer -= dt;
+        if (weatherTimer <= 0) {
+          weatherTimer = 30;
+          weatherLive.refresh().then((data) => {
+            currentWeather = data;
+            hud.setWeatherUI(data);
+          }).catch(() => {});
+        }
 
         // Titulares Radio El Loa (reales + avisos de cambio de turno minero)
         if (clock.isShiftChange && !lastShiftAnnounced) {
