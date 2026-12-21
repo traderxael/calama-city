@@ -19,6 +19,8 @@ export class TrafficAndPeds {
     this.propsCtrl = propsCtrl;
     this.maxCars = opts.maxCars ?? 18;
     this.maxPeds = opts.maxPeds ?? 22;
+    this.groundAt = typeof opts.groundAt === 'function' ? opts.groundAt : null;
+    this.clock = opts.clock || null;
 
     this.group = new THREE.Group();
     this.group.name = 'TraficoYPeatonesCalama';
@@ -109,7 +111,7 @@ export class TrafficAndPeds {
       const color = variant === 'colectivo'
         ? 0x1c1e22
         : (variant === 'bus_minero' ? 0xf0f4f8 : (variant === 'pickup_minera' ? (i % 2 === 0 ? 0xf4f4f2 : 0xc8232c) : CAR_PALETTE[i % CAR_PALETTE.length]));
-      const veh = new VehicleController(this.THREE, { variant, color, x: 0, z: 0 });
+      const veh = new VehicleController(this.THREE, { variant, color, x: 0, z: 0, groundAt: this.groundAt });
       this.group.add(veh.mesh);
       this.vehicles.push(veh);
 
@@ -384,14 +386,14 @@ export class TrafficAndPeds {
         p.rightLeg.rotation.x = -swing;
         p.leftArm.rotation.x = -swing * 0.7;
         p.rightArm.rotation.x = swing * 0.7;
-        p.mesh.position.set(p.x, 0, p.z);
+        p.mesh.position.set(p.x, this.groundAt ? this.groundAt(p.x, p.z) : 0, p.z);
       } else {
         // Durante sismo los NPCs se agachan brevemente en alerta
         p.leftLeg.rotation.x = 0.4;
         p.rightLeg.rotation.x = -0.3;
         p.leftArm.rotation.x = -1.2;
         p.rightArm.rotation.x = -1.2;
-        p.mesh.position.set(p.x, -0.22, p.z);
+        p.mesh.position.set(p.x, (this.groundAt ? this.groundAt(p.x, p.z) : 0) - 0.22, p.z);
       }
       p.mesh.rotation.y = Math.atan2(-Math.cos(p.dirAngle), -Math.sin(p.dirAngle));
     }

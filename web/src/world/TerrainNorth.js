@@ -112,3 +112,58 @@ export function elevationAt(x, z) {
   }
   return y;
 }
+
+/**
+ * Malla de terreno norte (desde el borde urbano hasta más allá del rajo).
+ * Grilla manual desplazada por elevationAt; se omiten las caras cuyo
+ * centroide cae dentro de un rajo (el pit aterrazado va encima, Task 3).
+ */
+export function buildNorthTerrain(THREE) {
+  const xMin = -8500, xMax = 9500, zMin = -23200, zMax = CITY_NORTH_Z;
+  const NX = 90, NZ = 100;
+  const dx = (xMax - xMin) / NX;
+  const dz = (zMax - zMin) / NZ;
+  const positions = [];
+  const colors = [];
+  const uvs = [];
+  const cBase = new THREE.Color(0xcab596);
+  for (let j = 0; j <= NZ; j++) {
+    for (let i = 0; i <= NX; i++) {
+      const x = xMin + i * dx;
+      const z = zMin + j * dz;
+      positions.push(x, elevationAt(x, z) + 0.05, z);
+      const v = 0.92 + 0.08 * Math.sin(x * 0.004 + z * 0.003) * Math.sin(x * 0.0007 - z * 0.0013);
+      colors.push(cBase.r * v, cBase.g * v, cBase.b * v);
+      uvs.push(x * 0.02, z * 0.02);
+    }
+  }
+  const indices = [];
+  for (let j = 0; j < NZ; j++) {
+    for (let i = 0; i < NX; i++) {
+      const cx = xMin + (i + 0.5) * dx;
+      const cz = zMin + (j + 0.5) * dz;
+      if (PITS.some((p) => pitRadius(p, cx, cz) < 1.03)) continue;
+      const a = j * (NX + 1) + i;
+      const b = a + 1;
+      const c = a + (NX + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  const mat = new THREE.MeshLambertMaterial({
+    vertexColors: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'TerrenoNorteRutaMinera';
+  return mesh;
+}

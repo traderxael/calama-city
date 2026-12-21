@@ -14,6 +14,7 @@ import { GameClock } from './core/GameClock.js';
 import { EarthquakeSystem } from './core/EarthquakeSystem.js';
 import { CALAMA_NEWS_ITEMS, pickNpcLine } from './core/CalamaNews.js';
 import { EXPANDED_LANDMARKS } from './world/MiningRegion.js';
+import { elevationAt } from './world/TerrainNorth.js';
 import { createAtmosphereFX } from './world/AtmosphereFX.js';
 
 const TIME_PRESETS = [
@@ -171,6 +172,7 @@ async function initCalamaCity() {
       x: startPos.x,
       z: startPos.z,
       yaw: saved?.player?.yaw ?? 1.25,
+      groundAt: elevationAt,
     });
     scene.add(player.mesh);
 
@@ -181,6 +183,7 @@ async function initCalamaCity() {
       x: pickupPos.x,
       z: pickupPos.z,
       yaw: 0.04,
+      groundAt: elevationAt,
     });
     const colectivoPos = world.colliderGrid.resolveCircle(25.2, -4.0, 1.5);
     const heroColectivo = new VehicleController(THREE, {
@@ -188,6 +191,7 @@ async function initCalamaCity() {
       x: colectivoPos.x,
       z: colectivoPos.z,
       yaw: 0.04,
+      groundAt: elevationAt,
     });
     scene.add(heroPickup.mesh, heroColectivo.mesh);
     const parkedVehicles = [heroPickup, heroColectivo];
@@ -196,6 +200,8 @@ async function initCalamaCity() {
     const traffic = new TrafficAndPeds(THREE, mapData, world.propsCtrl, {
       maxCars: 18,
       maxPeds: 22,
+      groundAt: elevationAt,
+      clock,
     });
     scene.add(traffic.group);
 
@@ -213,19 +219,21 @@ async function initCalamaCity() {
       );
     }
 
+    let baseFar = 7800;
     const applyQuality = (level) => {
       currentQuality = level;
       if (level === 'low') {
         renderer.setPixelRatio(1.0);
-        camera.far = 7200;
+        baseFar = 7200;
         traffic.group.visible = true;
       } else if (level === 'high') {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2.0));
-        camera.far = 8200;
+        baseFar = 8200;
       } else {
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-        camera.far = 7800;
+        baseFar = 7800;
       }
+      camera.far = baseFar;
       camera.updateProjectionMatrix();
       const qSel = document.getElementById('select-quality');
       if (qSel && qSel.value !== level) qSel.value = level;
@@ -236,7 +244,7 @@ async function initCalamaCity() {
       if (player.inVehicle) {
         return {
           x: player.inVehicle.x,
-          y: 0,
+          y: Number.isFinite(player.inVehicle.y) ? player.inVehicle.y : elevationAt(player.inVehicle.x, player.inVehicle.z),
           z: player.inVehicle.z,
           yaw: player.inVehicle.yaw,
           speed: player.inVehicle.speed,
@@ -580,6 +588,12 @@ async function initCalamaCity() {
         }
 
         const focus = getActiveFocus();
+        // Far contextual: precisión en la ciudad, alcance al rajo real al salir al norte
+        const desiredFar = focus.z < -5500 ? 32000 : baseFar;
+        if (camera.far !== desiredFar) {
+          camera.far = desiredFar;
+          camera.updateProjectionMatrix();
+        }
         clock.update(dt);
         const quakeState = earthquakes.update(dt);
 

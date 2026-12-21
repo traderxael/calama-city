@@ -6,6 +6,7 @@ import { buildChunkedBuildings } from './BuildingMesh.js';
 import { buildStreetProps } from './StreetProps.js';
 import { buildLandmarks3D } from './Landmarks3D.js';
 import { buildMiningRegion } from './MiningRegion.js';
+import { buildNorthTerrain } from './TerrainNorth.js';
 
 /**
  * Ensamblador principal del mundo 3D de Calama:
@@ -122,6 +123,9 @@ function buildAtacamaSurroundings(THREE) {
   ground.position.y = -0.02;
   ground.name = 'SueloDesiertoAtacama';
   env.add(ground);
+
+  // Franja norte: Ruta 24 y región minera real (terreno elevado, ver TerrainNorth)
+  env.add(buildNorthTerrain(THREE));
 
   // Cordillera de los Andes al Este (+X) y cerros mineros de Chuquicamata al Norte (-Z) en 1 sola malla combinada
   const positions = [];

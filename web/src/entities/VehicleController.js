@@ -273,6 +273,8 @@ export class VehicleController {
     this.variant = opts.variant || 'pickup_minera';
     this.x = opts.x ?? 4.5;
     this.z = opts.z ?? 22.0;
+    this.y = 0;
+    this.groundAt = typeof opts.groundAt === 'function' ? opts.groundAt : null;
     this.yaw = opts.yaw ?? 0;
     this.speed = 0; // m/s (positivo = avanza hacia adelante -Z local)
     this.steerAngle = 0;
@@ -384,7 +386,8 @@ export class VehicleController {
   }
 
   _syncTransform() {
-    this.mesh.position.set(this.x, 0, this.z);
+    this.y = this.groundAt ? this.groundAt(this.x, this.z) : 0;
+    this.mesh.position.set(this.x, this.y, this.z);
     this.mesh.rotation.y = this.yaw;
   }
 }

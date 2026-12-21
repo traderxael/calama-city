@@ -209,8 +209,18 @@ export function createAtmosphereFX(THREE) {
     }
     if (lights?.scene?.fog) {
       lights.scene.fog.color.copy(fogC);
-      lights.scene.fog.near = elev < -0.1 ? 380 : 620;
-      lights.scene.fog.far = elev < -0.1 ? 2600 : 4600;
+      // De día el rajo real (~20 km al norte) debe verse como silueta con
+      // calina desértica; de noche la vista útil vuelve a la ciudad.
+      if (elev < -0.1) {
+        lights.scene.fog.near = 380;
+        lights.scene.fog.far = 2600;
+      } else if (elev < 0.24) {
+        lights.scene.fog.near = 620;
+        lights.scene.fog.far = 15000;
+      } else {
+        lights.scene.fog.near = 700;
+        lights.scene.fog.far = 24000;
+      }
     }
     if (lights?.scene) {
       lights.scene.background = fogC;

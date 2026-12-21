@@ -39,9 +39,10 @@ function tintedBox(THREE, w, h, d, hex, tx = 0, ty = 0, tz = 0) {
 export class PlayerController {
   constructor(THREE, opts = {}) {
     this.THREE = THREE;
+    this.groundAt = typeof opts.groundAt === 'function' ? opts.groundAt : null;
     this.x = opts.x ?? 0;
-    this.y = opts.y ?? 0;
     this.z = opts.z ?? 18;
+    this.y = Number.isFinite(opts.y) ? opts.y : this.groundYAt(this.x, this.z);
     this.vy = 0;
     this.yaw = opts.yaw ?? 0;
     this.radius = 0.48;
@@ -63,6 +64,11 @@ export class PlayerController {
     this.shadowBlob = built.shadowBlob;
 
     this._syncTransform();
+  }
+
+  /** Altura del suelo jugable en (x,z); 0 por defecto (ciudad plana). */
+  groundYAt(x = this.x, z = this.z) {
+    return this.groundAt ? this.groundAt(x, z) : 0;
   }
 
   static createCharacterMesh(THREE, jacketHex = 0xd4622a) {
@@ -166,7 +172,7 @@ export class PlayerController {
 
     this.x = chosenX;
     this.z = chosenZ;
-    this.y = 0;
+    this.y = this.groundYAt();
     this.vy = 0;
     this.onGround = true;
     this.yaw = v.yaw;
@@ -192,8 +198,9 @@ export class PlayerController {
     }
     this.x = tx;
     this.z = tz;
-    this.y = 0;
+    this.y = this.groundYAt();
     this.vy = 0;
+    this.onGround = true;
     this._syncTransform();
   }
 
@@ -201,7 +208,7 @@ export class PlayerController {
     if (this.inVehicle) {
       this.x = this.inVehicle.x;
       this.z = this.inVehicle.z;
-      this.y = 0;
+      this.y = Number.isFinite(this.inVehicle.y) ? this.inVehicle.y : this.groundYAt();
       this.yaw = this.inVehicle.yaw;
       return;
     }
@@ -253,14 +260,18 @@ export class PlayerController {
       this.vy = this.jumpSpeed;
       this.onGround = false;
     }
-    if (!this.onGround || this.y > 0) {
+    const floorY = this.groundYAt();
+    if (!this.onGround) {
       this.vy -= this.gravity * dt;
       this.y += this.vy * dt;
-      if (this.y <= 0) {
-        this.y = 0;
+      if (this.y <= floorY) {
+        this.y = floorY;
         this.vy = 0;
         this.onGround = true;
       }
+    } else {
+      // En el suelo: seguir la altura del terreno (ciudad 0, mina elevada)
+      this.y = floorY;
     }
 
     // Animación de extremidades
