@@ -60,14 +60,29 @@ export class ThirdPersonCamera {
     const lookY = (targetState.y || 0) + (inCar ? 1.35 : 1.45);
     const lookZ = targetState.z - Math.cos(this.yaw) * (inCar ? 2.4 : 0.8);
 
+    // No atravesar el terreno: la panorámica en el borde del rajo (o laderas)
+    // quedaría dentro del cerro y vería la cara interna de la malla.
+    const groundAt = typeof targetState.groundAt === 'function' ? targetState.groundAt : null;
+    let safeY = desiredY;
+    if (groundAt) {
+      const g = groundAt(desiredX, desiredZ);
+      if (Number.isFinite(g)) safeY = Math.max(desiredY, g + 1.8);
+    }
+
     if (!this.currentPos) {
-      this.currentPos = { x: desiredX, y: desiredY, z: desiredZ };
+      this.currentPos = { x: desiredX, y: safeY, z: desiredZ };
       this.currentLook = { x: lookX, y: lookY, z: lookZ };
     } else {
       const k = Math.min(1, dt * 11.5);
       this.currentPos.x += (desiredX - this.currentPos.x) * k;
-      this.currentPos.y += (desiredY - this.currentPos.y) * k;
+      this.currentPos.y += (safeY - this.currentPos.y) * k;
       this.currentPos.z += (desiredZ - this.currentPos.z) * k;
+      if (groundAt) {
+        const gNow = groundAt(this.currentPos.x, this.currentPos.z);
+        if (Number.isFinite(gNow) && this.currentPos.y < gNow + 1.8) {
+          this.currentPos.y = gNow + 1.8;
+        }
+      }
       this.currentLook.x += (lookX - this.currentLook.x) * k;
       this.currentLook.y += (lookY - this.currentLook.y) * k;
       this.currentLook.z += (lookZ - this.currentLook.z) * k;

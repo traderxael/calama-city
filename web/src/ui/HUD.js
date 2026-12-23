@@ -184,7 +184,7 @@ export class HUDController {
     });
 
     d.getElementById('btn-zoom-out')?.addEventListener('click', () => {
-      this.gps.metersPerPixel = Math.min(11.0, this.gps.metersPerPixel * 1.38);
+      this.gps.metersPerPixel = Math.min(45.0, this.gps.metersPerPixel * 1.38); // 45 m/px: ver ruta completa a la mina
       this.renderFullMap();
     });
 
@@ -248,7 +248,7 @@ export class HUDController {
       this.fullMapCanvas.addEventListener('wheel', (e) => {
         e.preventDefault();
         const factor = e.deltaY > 0 ? 1.18 : 0.84;
-        this.gps.metersPerPixel = Math.max(0.55, Math.min(12.0, this.gps.metersPerPixel * factor));
+        this.gps.metersPerPixel = Math.max(0.55, Math.min(45.0, this.gps.metersPerPixel * factor));
         this.renderFullMap();
       }, { passive: false });
     }

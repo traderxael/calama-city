@@ -20,13 +20,7 @@ const smooth = (t) => {
 };
 
 export const CITY_NORTH_Z = -3350;
-const RISE_END_Z = -20189;
 export const NORTH_RISE_M = 600;
-
-/** Subida base del desierto hacia el norte (0 en la ciudad, 600 m en el rajo). */
-export function baseRiseAt(z) {
-  return NORTH_RISE_M * smooth((CITY_NORTH_Z - z) / (CITY_NORTH_Z - RISE_END_Z));
-}
 
 export const CHUQUI = {
   cx: 2801,
@@ -36,6 +30,16 @@ export const CHUQUI = {
   depthM: 1000,
   rimY: 600,
 };
+
+// El terreno alcanza la altura del borde (600 m) ya en el borde sur real del
+// rajo, no en el centro del cráter: así el mirador, la Ruta 24 y la falda
+// exterior del rajo quedan a nivel y la falda no tapa el mirador.
+const RISE_END_Z = CHUQUI.cz + CHUQUI.rz;
+
+/** Subida base del desierto hacia el norte (0 en la ciudad, 600 m en el borde sur del rajo). */
+export function baseRiseAt(z) {
+  return NORTH_RISE_M * smooth((CITY_NORTH_Z - z) / (CITY_NORTH_Z - RISE_END_Z));
+}
 
 export const HALES = {
   cx: 1400,
@@ -47,6 +51,19 @@ export const HALES = {
 };
 
 export const PITS = [CHUQUI, HALES];
+
+/**
+ * Mirador Patio 7 en voladizo sobre el borde sur real del rajo: la plataforma
+ * centrada en el borde (z = CHUQUI.cz + CHUQUI.rz) sobresale 30 m sobre el
+ * crater para que desde el mirador se vean los bancos del rajo de verdad.
+ */
+export const MIRADOR = {
+  x: CHUQUI.cx,
+  z: CHUQUI.cz + CHUQUI.rz,
+  halfX: 90,
+  halfZ: 30,
+  deckY: CHUQUI.rimY + 1,
+};
 
 /** Radio elíptico normalizado (1 = borde del rajo). */
 export function pitRadius(pit, x, z) {
@@ -61,7 +78,7 @@ export function pitBowlY(pit, rFrac) {
 
 /**
  * Ruta 24 minera realista: sale de Balmaceda, bordea Ministro Hales por el
- * oeste y llega al mirador sur de Chuquicamata (180 m al sur del borde).
+ * oeste y llega al Mirador Patio 7 sobre el borde sur de Chuquicamata.
  */
 export const ROUTE24_POINTS = [
   [1005, -3250],
@@ -70,7 +87,7 @@ export const ROUTE24_POINTS = [
   [620, -10900],
   [1500, -12600],
   [2300, -15200],
-  [2801, -17393],
+  [MIRADOR.x, MIRADOR.z + 16],
 ];
 
 /** X de la ruta para una Z dada (interpolación lineal entre puntos de ruta). */
@@ -89,26 +106,46 @@ export function routeXAt(z) {
 }
 
 /**
+ * Superficie del terreno norte SIN excavar los rajos ni la plataforma del
+ * mirador: subida base + colinas. Es la que usa la malla del terreno para que
+ * los vértices del borde de un rajo no hereden el fondo del rajo (eso dejaba
+ * pozos de hasta 22 m en las caras contiguas al borde).
+ */
+function northShellAt(x, z) {
+  let y = baseRiseAt(z);
+
+  // Colinas alejadas del corredor vial y con transición suave lejos de los rajos:
+  // (antes había un escalón de hasta 50 m en r=1.35 que dejaba la garita de
+  // Hales hundida en un pozo).
+  const rPit = Math.min(...PITS.map((p) => pitRadius(p, x, z)));
+  const pitFade = smooth((rPit - 1.25) / 0.9);
+  if (pitFade > 0) {
+    const distRoute = Math.abs(x - routeXAt(z));
+    const amp = Math.min(70, Math.max(0, (distRoute - 180) * 0.03));
+    const fade = smooth((-z - 3350) / 4000) * pitFade;
+    y += amp * fade * (0.5 + 0.5 * Math.sin(x * 0.0013 + z * 0.0011 + Math.sin(x * 0.00031) * 2.1));
+  }
+  return y;
+}
+
+/**
  * Altura jugable en (x,z): 0 en la ciudad, subida suave al norte, colinas
- * fuera del corredor de la ruta y depresión del rajo dentro de cada pit.
+ * fuera del corredor de la ruta, depresión del rajo dentro de cada pit y
+ * plataforma del mirador en voladizo.
  */
 export function elevationAt(x, z) {
   if (z >= CITY_NORTH_Z) return 0;
-  let y = baseRiseAt(z);
-
-  // Colinas alejadas del corredor vial (no dentro de los rajos)
-  const nearPit = PITS.some((p) => pitRadius(p, x, z) < 1.35);
-  if (!nearPit) {
-    const distRoute = Math.abs(x - routeXAt(z));
-    const amp = Math.min(70, Math.max(0, (distRoute - 180) * 0.03));
-    const fade = smooth((-z - 3350) / 4000);
-    y += amp * fade * (0.5 + 0.5 * Math.sin(x * 0.0013 + z * 0.0011 + Math.sin(x * 0.00031) * 2.1));
-  }
+  let y = northShellAt(x, z);
 
   // Depresión interior de cada rajo
   for (const pit of PITS) {
     const r = pitRadius(pit, x, z);
     if (r < 1) y = Math.min(y, pitBowlY(pit, r));
+  }
+
+  // Plataforma en voladizo del Mirador Patio 7 (piso jugable a nivel del borde)
+  if (Math.abs(x - MIRADOR.x) <= MIRADOR.halfX && Math.abs(z - MIRADOR.z) <= MIRADOR.halfZ) {
+    y = Math.max(y, MIRADOR.deckY);
   }
   return y;
 }
@@ -120,7 +157,9 @@ export function elevationAt(x, z) {
  */
 export function buildNorthTerrain(THREE) {
   const xMin = -8500, xMax = 9500, zMin = -23200, zMax = CITY_NORTH_Z;
-  const NX = 90, NZ = 100;
+  // Grilla de ~100 m: con celdas de 200 m la malla se separaba hasta 6.6 m de
+  // la altura jugable (elevationAt) en las laderas de las colinas del norte.
+  const NX = 180, NZ = 199;
   const dx = (xMax - xMin) / NX;
   const dz = (zMax - zMin) / NZ;
   const positions = [];
@@ -131,7 +170,9 @@ export function buildNorthTerrain(THREE) {
     for (let i = 0; i <= NX; i++) {
       const x = xMin + i * dx;
       const z = zMin + j * dz;
-      positions.push(x, elevationAt(x, z) + 0.05, z);
+      // Malla = superficie sin excavar; el rajo aterrazado va encima y su
+      // falda exterior empalma con esta malla.
+      positions.push(x, northShellAt(x, z) + 0.05, z);
       const v = 0.92 + 0.08 * Math.sin(x * 0.004 + z * 0.003) * Math.sin(x * 0.0007 - z * 0.0013);
       colors.push(cBase.r * v, cBase.g * v, cBase.b * v);
       uvs.push(x * 0.02, z * 0.02);

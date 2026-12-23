@@ -122,6 +122,23 @@ test('TrafficAndPeds respects directed oneway graph edges and stops at red traff
   assert.equal(Number.isFinite(cam.position.x), true);
 });
 
+test('ThirdPersonCamera clamps above terrain so panorama does not sink into pit rim', () => {
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 32000);
+  const camCtrl = new ThirdPersonCamera(cam);
+  camCtrl.presetIndex = 2; // panorámica
+  camCtrl.pitch = 0.22;
+  const focus = { x: 2801, y: 600, z: -17393, yaw: 0, inVehicle: false, groundAt: () => 640 };
+  for (let i = 0; i < 200; i++) camCtrl.update(0.016, focus);
+  assert.ok(cam.position.y >= 641.8, `camera sank into slope: y=${cam.position.y}`);
+
+  // Sin groundAt sigue comportándose igual (compatibilidad)
+  camCtrl.presetIndex = 0;
+  const cam2 = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 32000);
+  const c2 = new ThirdPersonCamera(cam2);
+  for (let i = 0; i < 50; i++) c2.update(0.016, { x: 0, y: 0, z: 0, yaw: 0, inVehicle: false });
+  assert.ok(Number.isFinite(cam2.position.y) && cam2.position.y > 0);
+});
+
 test('VehicleController and PlayerController merge static sub-parts to keep GT 640 draw calls low', () => {
   const pickup = new VehicleController(THREE, { variant: 'pickup_minera' });
   let carMeshes = 0;

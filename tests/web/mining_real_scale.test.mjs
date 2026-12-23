@@ -44,6 +44,9 @@ test('elevationAt is flat in the city and rises toward the mine latitude', () =>
   assert.equal(elevationAt(500, -3000), 0);
   const rim = elevationAt(CHUQUI.cx, CHUQUI.cz + CHUQUI.rz + 100);
   assert.ok(rim > 450 && rim <= 600, `rim elevation=${rim}`);
+  // The game ground reaches the real rim height right at the south rim, not only at pit center
+  const southRim = elevationAt(CHUQUI.cx, CHUQUI.cz + CHUQUI.rz - 5);
+  assert.ok(Math.abs(southRim - CHUQUI.rimY) < 12, `south rim ground=${southRim} vs rimY=${CHUQUI.rimY}`);
   // Inside the pit the ground descends toward the bottom (rim - 1000 m)
   const bottom = elevationAt(CHUQUI.cx, CHUQUI.cz);
   assert.ok(bottom < -300, `pit bottom=${bottom}`);

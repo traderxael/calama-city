@@ -291,10 +291,13 @@ html, body {
 }
 .clock-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 2px 8px;
   font-size: 11px;
   color: var(--text-muted);
 }
+#hud-weather { flex-basis: 100%; color: #9fd8ff; font-weight: 700; }
 .quake-cd { color: #ff9c8a; font-weight: 700; }
 .clock-speeds { display: flex; gap: 4px; justify-content: space-between; }
 

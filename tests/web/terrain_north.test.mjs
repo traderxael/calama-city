@@ -16,6 +16,47 @@ test('buildNorthTerrain covers the route corridor up to the Chuqui pit', () => {
   assert.ok(mesh.geometry.attributes.position.count > 2000);
 });
 
+test('north terrain mesh matches walkable elevationAt outside pits (player not buried/floating)', () => {
+  const mesh = buildNorthTerrain(THREE);
+  const pos = mesh.geometry.attributes.position;
+  let xMinRow = 0;
+  let zMinRow = 0;
+  let rows = 0;
+  for (let i = 0; i < pos.count; i++) {
+    xMinRow = Math.min(xMinRow, pos.getX(i));
+    zMinRow = Math.min(zMinRow, pos.getZ(i));
+  }
+  // descubrir NX y NZ a partir de la primera fila (z = zMin)
+  let nx1 = 0;
+  while (nx1 < pos.count && Math.abs(pos.getZ(nx1) - zMinRow) < 1e-3) nx1++;
+  const NX = nx1 - 1;
+  const NZ = Math.floor(pos.count / nx1) - 1;
+  const xMax = pos.getX(NX);
+  const zMax = pos.getZ(NZ * nx1);
+  rows = NZ;
+  assert.ok(rows > 0 && NX > 0);
+  const dx = (xMax - xMinRow) / NX;
+  const dz = (zMax - zMinRow) / NZ;
+  const H = (i, j) => pos.getY(j * (NX + 1) + i);
+  const meshYAt = (x, z) => {
+    const fx = (x - xMinRow) / dx;
+    const fz = (z - zMinRow) / dz;
+    const i = Math.min(NX - 1, Math.max(0, Math.floor(fx)));
+    const j = Math.min(NZ - 1, Math.max(0, Math.floor(fz)));
+    const u = fx - i, v = fz - j;
+    return H(i, j) * (1 - u) * (1 - v) + H(i + 1, j) * u * (1 - v)
+         + H(i, j + 1) * (1 - u) * v + H(i + 1, j + 1) * u * v;
+  };
+  const probes = [
+    [2650, -8507], [2600, -8700], [2850, -8507], [3000, -9465], [2500, -9000],
+    [2700, -17200], [2900, -17400], [1500, -14000], [900, -6000], [2300, -15200],
+  ];
+  for (const [x, z] of probes) {
+    const err = Math.abs(meshYAt(x, z) - elevationAt(x, z));
+    assert.ok(err < 1.6, `mesh off by ${err.toFixed(1)} m at (${x},${z})`);
+  }
+});
+
 test('buildNorthTerrain has no faces cutting across the Chuqui pit interior', () => {
   const mesh = buildNorthTerrain(THREE);
   const pos = mesh.geometry.attributes.position;

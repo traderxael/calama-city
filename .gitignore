@@ -54,3 +54,7 @@ Thumbs.db
 
 # Local asset files
 *.meta.meta
+
+# Python bytecode
+__pycache__/
+*.pyc

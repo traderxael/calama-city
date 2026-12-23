@@ -6,6 +6,8 @@
  * - Renderizador vectorial Canvas 2D con índice espacial y degradación limpia offline
  */
 
+import { CHUQUI, HALES, ROUTE24_POINTS } from '../world/TerrainNorth.js';
+
 export const ORIGIN_LAT = -22.4624;
 export const ORIGIN_LON = -68.9272;
 const M_PER_DEG_LAT = 110574.0;
@@ -582,18 +584,18 @@ export class MapGPSController {
           ctx.fill();
         }
       };
-      drawPit(1050, -4850, 620, 440, ['rgba(181,134,90,0.65)', 'rgba(143,102,69,0.72)', 'rgba(63,129,118,0.8)', 'rgba(45,108,104,0.85)']);
-      drawPit(420, -3950, 215, 165, ['rgba(181,134,90,0.62)', 'rgba(122,94,72,0.72)', 'rgba(69,116,110,0.82)']);
+      drawPit(CHUQUI.cx, CHUQUI.cz, CHUQUI.rx, CHUQUI.rz, ['rgba(181,134,90,0.65)', 'rgba(143,102,69,0.72)', 'rgba(63,129,118,0.8)', 'rgba(45,108,104,0.85)']);
+      drawPit(HALES.cx, HALES.cz, HALES.rx, HALES.rz, ['rgba(181,134,90,0.62)', 'rgba(122,94,72,0.72)', 'rgba(69,116,110,0.82)']);
     }
 
-    // Ruta Minera CH-24 en mapa
+    // Ruta Minera CH-24 real: borde urbano -> rodeo a Hales -> Mirador Chuqui
     ctx.strokeStyle = '#e0b354';
     ctx.lineWidth = Math.max(1.6, 16 / mpp);
     ctx.beginPath();
-    const [ch0x, ch0y] = toScreen(1005, -3250);
-    const [ch1x, ch1y] = toScreen(1050, -4240);
-    ctx.moveTo(ch0x, ch0y); ctx.lineTo(ch1x, ch1y);
-    ctx.moveTo(...toScreen(1025, -3720)); ctx.lineTo(...toScreen(640, -3760));
+    for (let i = 0; i < ROUTE24_POINTS.length; i++) {
+      const [sx, sy] = toScreen(ROUTE24_POINTS[i][0], ROUTE24_POINTS[i][1]);
+      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    }
     ctx.stroke();
 
     // Ruta GPS activa

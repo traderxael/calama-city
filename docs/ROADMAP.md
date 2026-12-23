@@ -43,6 +43,12 @@ Cada feature sigue:
 
 ---
 
+## Web realista GitHub Pages (hecho)
+
+- [x] Chuquicamata y Ministro Hales a escala/bbox OSM real, Ruta 24 minera y terreno elevado (`TerrainNorth.js`)
+- [x] Tráfico vivo por hora chilena + turnos mineros y clima real Open-Meteo
+- [x] Héroes Blender GLB livianos (Catedral, CAEX, excavadora, bus) con fallback procedural
+
 ## Próximas fases (v1.1+)
 
 - [ ] Peatones y tráfico con `com.unity.ai.navigation` (NavMeshSurface + NavMeshAgent)

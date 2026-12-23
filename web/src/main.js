@@ -602,6 +602,7 @@ async function initCalamaCity() {
         }
 
         const focus = getActiveFocus();
+        focus.groundAt = elevationAt;
         // Far contextual: precisión en la ciudad, alcance al rajo real al salir al norte
         const desiredFar = focus.z < -5500 ? 32000 : baseFar;
         if (camera.far !== desiredFar) {

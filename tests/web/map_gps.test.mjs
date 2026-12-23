@@ -116,3 +116,26 @@ test('MapGPSController.renderToCanvas draws long avenues whose endpoints lie out
   // Player arrow does 1 stroke(); road must add a 2nd stroke()!
   assert.ok(strokeCalls >= 2, `Expected long avenue crossing view to be stroked, got strokeCalls=${strokeCalls}`);
 });
+
+test('MapGPS draws Chuquicamata pit ellipse at real-scale coordinates', async () => {
+  const { CHUQUI } = await import('../../web/src/world/TerrainNorth.js');
+  const miniMapData = {
+    roads: [], parks: [], plazas: [], waterLines: [], waterPolys: [],
+    buildings: [], landmarks: [], graph: { nodes: [], edges: [] }, signals: [], crossings: [],
+  };
+  const gps = new MapGPSController(miniMapData);
+  const ellipses = [];
+  const fakeCtx = {
+    fillStyle: '', strokeStyle: '', lineWidth: 1, lineCap: 'round', font: '', textAlign: '', textBaseline: '',
+    fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, closePath() {}, fill() {}, stroke() {},
+    arc() {}, save() {}, restore() {}, translate() {}, rotate() {}, fillText() {},
+    ellipse(x, y, rx, ry) { ellipses.push({ x, y, rx, ry }); },
+  };
+  const mpp = 10;
+  gps.renderToCanvas(fakeCtx, 400, 400, { centerX: CHUQUI.cx, centerZ: CHUQUI.cz, metersPerPixel: mpp, showLabels: false });
+  assert.ok(ellipses.length >= 3, `expected pit ellipses, got ${ellipses.length}`);
+  const first = ellipses[0];
+  assert.ok(Math.abs(first.x - 200) < 2 && Math.abs(first.y - 200) < 2, `pit center screen=(${first.x},${first.y})`);
+  assert.ok(Math.abs(first.rx * mpp - CHUQUI.rx) < 5, `pit rx=${first.rx * mpp} expected ${CHUQUI.rx}`);
+  assert.ok(Math.abs(first.ry * mpp - CHUQUI.rz) < 5, `pit rz=${first.ry * mpp} expected ${CHUQUI.rz}`);
+});
