@@ -4,22 +4,24 @@
  * - Contratos activos con recompensa en CLP ($) y baliza 3D en el destino
  */
 
+import { HALES_ACCESS, MIRADOR } from '../world/TerrainNorth.js';
+
 const CONTRACT_TEMPLATES = [
   {
     id: 'turno_hales',
     title: 'Traslado de turno → Mina Ministro Hales',
     targetName: 'Mina Ministro Hales (Codelco)',
     reward: 250000,
-    x: 650,
-    z: -3760,
+    x: HALES_ACCESS.spawnX,
+    z: HALES_ACCESS.spawnZ,
   },
   {
     id: 'mirador_chuqui',
     title: 'Inspección Patio 7 → Rajo Chuquicamata',
     targetName: 'Mina Chuquicamata (Rajo Abierto)',
     reward: 420000,
-    x: 1050,
-    z: -4230,
+    x: MIRADOR.spawnX,
+    z: MIRADOR.spawnZ,
   },
   {
     id: 'express_cobreloa',

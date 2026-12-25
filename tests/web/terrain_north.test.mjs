@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as THREE from '../../web/vendor/three.module.min.js';
-import { CHUQUI, HALES, elevationAt, buildNorthTerrain } from '../../web/src/world/TerrainNorth.js';
+import { CHUQUI, HALES, HALES_ACCESS, elevationAt, buildNorthTerrain } from '../../web/src/world/TerrainNorth.js';
 import { PlayerController } from '../../web/src/entities/PlayerController.js';
 import { VehicleController } from '../../web/src/entities/VehicleController.js';
 
@@ -50,10 +50,45 @@ test('north terrain mesh matches walkable elevationAt outside pits (player not b
   const probes = [
     [2650, -8507], [2600, -8700], [2850, -8507], [3000, -9465], [2500, -9000],
     [2700, -17200], [2900, -17400], [1500, -14000], [900, -6000], [2300, -15200],
+    // Hales: antes la malla quedaba hasta ~68 m sobre/bajo el borde jugable y
+    // enterraba el apron sur del rajo. El collado ahora se aplana a HALES.rimY.
+    [HALES.cx, HALES.cz + HALES.rz], [HALES.cx, HALES.cz - HALES.rz],
+    [HALES.cx, HALES.cz + HALES.rz + 40], [HALES.cx, HALES.cz + HALES.rz + 80],
+    [HALES.cx, HALES.cz - HALES.rz - 40], [HALES.cx, HALES.cz - HALES.rz - 80],
+    [HALES.cx - HALES.rx - 60, HALES.cz], [HALES.cx + HALES.rx + 60, HALES.cz],
+    [HALES_ACCESS.x, HALES_ACCESS.z],
   ];
   for (const [x, z] of probes) {
     const err = Math.abs(meshYAt(x, z) - elevationAt(x, z));
     assert.ok(err < 1.6, `mesh off by ${err.toFixed(1)} m at (${x},${z})`);
+  }
+  // Explicit regression: both Hales rim points sit at the real shelf height ~209 m
+  // (old mesh was ~+72/-67 m off), not just against a constant derived from the same formula.
+  assert.ok(Math.abs(elevationAt(HALES.cx, HALES.cz + HALES.rz) - 209) < 1.5);
+  assert.ok(Math.abs(elevationAt(HALES.cx, HALES.cz - HALES.rz) - 209) < 1.5);
+  assert.ok(Math.abs(meshYAt(HALES.cx, HALES.cz + HALES.rz) - 209) < 2.5);
+  assert.ok(Math.abs(meshYAt(HALES.cx, HALES.cz - HALES.rz) - 209) < 2.5);
+  assert.ok(Math.abs(elevationAt(HALES_ACCESS.x, HALES_ACCESS.z) - 209) < 1.5);
+  // El collado empalma sin saltos con la subida del desierto (r = 1.0 -> 1.45)
+  let prevY = elevationAt(HALES.cx, HALES.cz + HALES.rz);
+  for (let d = 10; d <= 1.45 * HALES.rz - HALES.rz; d += 10) {
+    const y = elevationAt(HALES.cx, HALES.cz + HALES.rz + d);
+    assert.ok(Math.abs(y - prevY) < 3.5, `Hales shelf seam jump at +${d} m: ${prevY.toFixed(1)} -> ${y.toFixed(1)}`);
+    prevY = y;
+  }
+});
+
+test('north terrain has a coarse horizon belt so the mirador never sees a mid-air edge', () => {
+  const mesh = buildNorthTerrain(THREE);
+  const outer = mesh.children.find((c) => c.isMesh && c.name === 'TerrenoNorteHorizonte');
+  assert.ok(outer, 'outer horizon mesh should be attached to the north terrain');
+  outer.geometry.computeBoundingBox();
+  const bb = outer.geometry.boundingBox;
+  assert.ok(bb.min.x <= -40000 && bb.max.x >= 40000, `outer X span ${bb.min.x}..${bb.max.x}`);
+  assert.ok(bb.min.z <= -60000, `outer Z reaches horizon, minZ=${bb.min.z}`);
+  const pos = outer.geometry.attributes.position;
+  for (let i = 0; i < pos.count; i += 137) {
+    assert.equal(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i)), true);
   }
 });
 

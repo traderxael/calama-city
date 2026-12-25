@@ -12,6 +12,18 @@ function lerpColor(THREE, aHex, bHex, t) {
   return c;
 }
 
+/**
+ * Distancia de corte (camera.far) contextual: nítida en la ciudad y crece de
+ * forma continua al acercarse al norte minero para ver el rajo real sin saltos
+ * bruscos de plano lejano al cruzar un umbral.
+ */
+export function contextualFarAt(baseFar, z) {
+  const MINE_FAR = 32000;
+  const t = Math.max(0, Math.min(1, (-4500 - z) / 4500));
+  const s = t * t * (3 - 2 * t);
+  return baseFar + (MINE_FAR - baseFar) * s;
+}
+
 export function createAtmosphereFX(THREE) {
   const group = new THREE.Group();
   group.name = 'AtmosferaAtacama';
@@ -129,13 +141,13 @@ export function createAtmosphereFX(THREE) {
   beaconGroup.add(beam, ring);
   group.add(beaconGroup);
 
-  const setWaypoint = (x, z, colorHex = 0x36d6ff) => {
+  const setWaypoint = (x, z, colorHex = 0x36d6ff, y = 0) => {
     if (x == null || z == null) {
       beaconGroup.visible = false;
       return;
     }
     beaconGroup.visible = true;
-    beaconGroup.position.set(x, 0, z);
+    beaconGroup.position.set(x, Number.isFinite(y) ? y : 0, z);
     beamMat.color.setHex(colorHex);
   };
 
@@ -211,16 +223,27 @@ export function createAtmosphereFX(THREE) {
       lights.scene.fog.color.copy(fogC);
       // De día el rajo real (~20 km al norte) debe verse como silueta con
       // calina desértica; de noche la vista útil vuelve a la ciudad.
+      let fogNear, fogFar;
       if (elev < -0.1) {
-        lights.scene.fog.near = 380;
-        lights.scene.fog.far = 2600;
+        fogNear = 380;
+        fogFar = 2600;
       } else if (elev < 0.24) {
-        lights.scene.fog.near = 620;
-        lights.scene.fog.far = 15000;
+        fogNear = 620;
+        fogFar = 15000;
       } else {
-        lights.scene.fog.near = 700;
-        lights.scene.fog.far = 24000;
+        fogNear = 700;
+        fogFar = 24000;
       }
+      // La niebla debe cerrar antes del plano de corte de la cámara: si la
+      // calina se extendía a 24 km con camera.far ~8 km, el terreno lejano se
+      // recortaba en seco contra el cielo.
+      const camFar = Number(lights?.camera?.far);
+      if (Number.isFinite(camFar) && camFar > 100) {
+        fogFar = Math.min(fogFar, camFar * 0.96);
+        fogNear = Math.min(fogNear, Math.max(20, fogFar * 0.3));
+      }
+      lights.scene.fog.near = fogNear;
+      lights.scene.fog.far = Math.max(fogNear + 1, fogFar);
     }
     if (lights?.scene) {
       lights.scene.background = fogC;

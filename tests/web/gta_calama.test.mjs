@@ -8,11 +8,14 @@ import { GameClock } from '../../web/src/core/GameClock.js';
 import { EarthquakeSystem } from '../../web/src/core/EarthquakeSystem.js';
 import { CALAMA_NEWS_ITEMS, pickNpcLine } from '../../web/src/core/CalamaNews.js';
 import { MissionSystem } from '../../web/src/core/MissionSystem.js';
-import { buildMiningRegion, EXPANDED_LANDMARKS } from '../../web/src/world/MiningRegion.js';
-import { createAtmosphereFX } from '../../web/src/world/AtmosphereFX.js';
+import { buildMiningRegion, EXPANDED_LANDMARKS, route24Graph } from '../../web/src/world/MiningRegion.js';
+import { createAtmosphereFX, contextualFarAt } from '../../web/src/world/AtmosphereFX.js';
 import { VehicleController } from '../../web/src/entities/VehicleController.js';
 import { TrafficAndPeds } from '../../web/src/entities/TrafficAndPeds.js';
-import { searchMap } from '../../web/src/ui/MapGPS.js';
+import { computeRoutePolyline, searchMap } from '../../web/src/ui/MapGPS.js';
+import {
+  CHUQUI, HALES, HALES_ACCESS, MIRADOR, pitRadius,
+} from '../../web/src/world/TerrainNorth.js';
 
 const mapData = JSON.parse(fs.readFileSync(path.resolve('web/data/calama_map.json'), 'utf-8'));
 
@@ -129,4 +132,132 @@ test('MissionSystem rewards contracts + expanded mining landmarks, searchable in
   assert.ok(CALAMA_NEWS_ITEMS.length >= 6);
   assert.ok(pickNpcLine('minero', false, 1).length > 5);
   assert.ok(pickNpcLine('minero', true, 0).includes('tembl'));
+});
+
+test('All mission contracts use real landmark spawn coordinates and never a pit interior', () => {
+  const landmarks = [...mapData.landmarks, ...EXPANDED_LANDMARKS];
+  for (let i = 0; i < 6; i++) {
+    const ms = new MissionSystem(landmarks, { activeContractIdx: i });
+    const c = ms.activeContract;
+    assert.ok(c, `template ${i} missing`);
+    const lm = landmarks.find((l) => l.name === c.targetName);
+    assert.ok(lm, `contract ${c.id} targets unknown landmark "${c.targetName}"`);
+    const sx = lm.spawnX ?? lm.cx;
+    const sz = lm.spawnZ ?? lm.cz;
+    const d = Math.hypot(c.x - sx, c.z - sz);
+    assert.ok(d < 5, `contract ${c.id} is ${d.toFixed(0)} m from ${c.targetName} spawn (stale fake coords?)`);
+    assert.ok(pitRadius(CHUQUI, c.x, c.z) > 1.001, `contract ${c.id} lands inside Chuqui pit`);
+    assert.ok(pitRadius(HALES, c.x, c.z) > 1.001, `contract ${c.id} lands inside Hales pit`);
+  }
+  // Explicit regressions for the two old fake-coordinate contracts
+  const hales = new MissionSystem(landmarks, { activeContractIdx: 0 }).activeContract;
+  assert.ok(Math.hypot(hales.x - HALES_ACCESS.spawnX, hales.z - HALES_ACCESS.spawnZ) < 1);
+  const chuqui = new MissionSystem(landmarks, { activeContractIdx: 1 }).activeContract;
+  assert.ok(Math.hypot(chuqui.x - MIRADOR.spawnX, chuqui.z - MIRADOR.spawnZ) < 1);
+});
+
+test('Search returns safe landmark spawns and A* GPS follows Ruta 24 and Hales access without crossing pits', () => {
+  const map = {
+    ...mapData,
+    graph: { nodes: [...mapData.graph.nodes], edges: [...mapData.graph.edges] },
+    landmarks: [...mapData.landmarks, ...EXPANDED_LANDMARKS.map((lm) => ({ ...lm, expanded: true }))],
+  };
+  const r24 = route24Graph(Math.floor(map.graph.nodes.length / 2), map.graph);
+  map.graph.nodes.push(...r24.nodes);
+  map.graph.edges.push(...r24.edges);
+
+  const hales = searchMap(map, 'Mina Ministro Hales')[0];
+  assert.ok(hales, 'Hales mine should be searchable');
+  assert.ok(Math.hypot(hales.x - HALES_ACCESS.spawnX, hales.z - HALES_ACCESS.spawnZ) < 1,
+    `Hales search should return access spawn, got (${hales.x},${hales.z})`);
+  const chuqui = searchMap(map, 'Rajo Abierto')[0];
+  assert.ok(chuqui, 'Chuqui mirador should be searchable');
+  assert.ok(Math.hypot(chuqui.x - MIRADOR.spawnX, chuqui.z - MIRADOR.spawnZ) < 1,
+    `Chuqui search should return mirador spawn, got (${chuqui.x},${chuqui.z})`);
+  // El HUD pide 12 sugerencias con búsqueda vacía: las 4 zonas expandidas
+  // deben aparecer ahí, con su spawn seguro (y no solo con limit=50).
+  const defaults = searchMap(map, '', 12);
+  const defChuqui = defaults.find((r) => r.label === 'Mina Chuquicamata (Rajo Abierto)');
+  assert.ok(defChuqui && Math.hypot(defChuqui.x - MIRADOR.spawnX, defChuqui.z - MIRADOR.spawnZ) < 1,
+    'default empty-query list must include Chuquicamata with the safe mirador spawn');
+  const defHales = defaults.find((r) => r.label === 'Mina Ministro Hales (Codelco)');
+  assert.ok(defHales && Math.hypot(defHales.x - HALES_ACCESS.spawnX, defHales.z - HALES_ACCESS.spawnZ) < 1,
+    'default empty-query list must include Ministro Hales with the safe access spawn');
+  assert.ok(defaults.some((r) => r.label === 'Parque Eólico Valle de Los Vientos'));
+  assert.ok(defaults.some((r) => r.label === 'Obelisco Batalla de Topáter'));
+
+  const cases = [
+    { name: 'Hales', dest: hales, minDist: 14000 },
+    { name: 'Chuqui', dest: chuqui, minDist: 18000 },
+  ];
+  for (const { name, dest, minDist } of cases) {
+    const path = computeRoutePolyline(map.graph, 0, 0, dest.x, dest.z);
+    assert.ok(path.length > 25, `${name}: GPS fell back to a straight line (${path.length} pts)`);
+    let total = 0;
+    let minChuqui = Infinity, minHales = Infinity;
+    for (let i = 0; i < path.length - 1; i++) {
+      const [ax, az] = path[i];
+      const [bx, bz] = path[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      total += len;
+      const steps = Math.max(1, Math.ceil(len / 15));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        minChuqui = Math.min(minChuqui, pitRadius(CHUQUI, x, z));
+        minHales = Math.min(minHales, pitRadius(HALES, x, z));
+      }
+    }
+    assert.ok(minChuqui > 1.0, `${name}: GPS crosses Chuqui pit (min r=${minChuqui.toFixed(3)})`);
+    assert.ok(minHales > 1.0, `${name}: GPS crosses Hales pit (min r=${minHales.toFixed(3)})`);
+    assert.ok(total > minDist, `${name}: route too short (${Math.round(total)} m), likely not following Ruta 24`);
+    const last = path[path.length - 1];
+    assert.ok(Math.hypot(last[0] - dest.x, last[1] - dest.z) < 0.01, `${name}: route does not reach destination`);
+    // Both routes must pass through the Ruta 24/Hales branch junction [620,-10900]
+    const nearJunction = path.some(([x, z]) => Math.hypot(x - 620, z + 10900) < 2);
+    assert.ok(nearJunction, `${name}: route does not pass through Ruta 24 junction`);
+  }
+  // Chuqui route specifically crosses the mirador rim approach, not a cross-country line
+  const chuquiPath = computeRoutePolyline(map.graph, 0, 0, chuqui.x, chuqui.z);
+  assert.ok(chuquiPath.some(([x, z]) => Math.abs(x - 2300) < 2 && Math.abs(z + 15200) < 2),
+    'Chuqui route should include Ruta 24 waypoint (2300,-15200)');
+});
+
+test('contextual camera far is continuous and fog always closes before camera.far', () => {
+  assert.equal(contextualFarAt(7800, -3000), 7800, 'city keeps crisp draw distance');
+  assert.equal(contextualFarAt(7800, -12000), 32000, 'mine region sees the 20 km pit');
+  // Continuo en el antiguo umbral duro de -5500: 2 m de avance cambian el far
+  // ~11 m (pendiente máxima ~5.5 m/m), no un salto de 24.200 m.
+  const a = contextualFarAt(7800, -5499), b = contextualFarAt(7800, -5501);
+  assert.ok(Math.abs(a - b) < 20, `jump around old -5500 threshold: ${a} vs ${b}`);
+  assert.ok(Math.abs(contextualFarAt(7800, -4480) - 7800) < 1, 'far starts gently at -4500');
+  let prev = 7800;
+  for (let z = -4500; z >= -9000; z -= 50) {
+    const f = contextualFarAt(7800, z);
+    assert.ok(f >= prev - 1e-6 && f <= 32000 + 1e-6, 'far must grow monotonically');
+    prev = f;
+  }
+
+  const atmo = createAtmosphereFX(THREE);
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xd9cbb5, 620, 4600);
+  const cam = { far: 7800 };
+  const lights = {
+    scene,
+    camera: cam,
+    sunLight: new THREE.DirectionalLight(),
+    hemiLight: new THREE.HemisphereLight(),
+  };
+  const clock = new GameClock({ hour: 12.5 }); // midday Atacama
+  atmo.update(0.016, 1, 0, 0, clock, lights, null, 0, null);
+  assert.ok(scene.fog.far <= cam.far * 0.96 + 0.01, `city fog ${scene.fog.far} clipped beyond far ${cam.far}`);
+  assert.ok(scene.fog.far > scene.fog.near && scene.fog.far > 3000);
+
+  cam.far = contextualFarAt(7800, -17500);
+  assert.ok(cam.far > 31000);
+  atmo.update(0.016, 1, 2801, -17559, clock, lights, null, 0, null);
+  assert.ok(scene.fog.far <= cam.far * 0.96 + 0.01, `mine fog ${scene.fog.far} clipped beyond far ${cam.far}`);
+  assert.ok(scene.fog.far > 20000, `mine fog too short to show real pit: ${scene.fog.far}`);
+  assert.ok(scene.fog.near < scene.fog.far);
 });

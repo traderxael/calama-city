@@ -78,6 +78,20 @@ export class TrafficAndPeds {
       }
     }
 
+    // Índices de vías urbanas reales (excluye ejes sintéticos roadIdx < 0:
+    // Ruta 24, ramal Hales y empalme), y ejes norte de la Ruta 24.
+    this.cityEdgeIndices = [];
+    for (let i = 0; i < this.edges.length; i++) {
+      const rc = this.edges[i][2] ?? 0;
+      if (rc >= 0) this.cityEdgeIndices.push(i);
+    }
+    this.routeForwardEdges = [];
+    for (let i = 0; i < this.edges.length; i++) {
+      const e = this.edges[i];
+      if (e[2] !== -1) continue;
+      if (this.nodes[e[1] * 2 + 1] < this.nodes[e[0] * 2 + 1]) this.routeForwardEdges.push(e);
+    }
+
     this.cars = [];
     this.vehicles = [];
     this._initCars();
@@ -87,21 +101,29 @@ export class TrafficAndPeds {
   }
 
   _pickSpawnEdge(centerX = 0, centerZ = 0, minDist = 0, maxDist = 240, seed = 0) {
-    if (!this.edges.length) return null;
-    const total = this.edges.length;
-    for (let attempt = 0; attempt < 80; attempt++) {
-      const idx = (seed * 97 + attempt * 131) % total;
+    const pool = this.cityEdgeIndices;
+    if (!pool || !pool.length) return null;
+    const total = pool.length;
+    const evalEdge = (idx) => {
       const [u, v] = this.edges[idx];
       const ux = this.nodes[2 * u], uz = this.nodes[2 * u + 1];
       const vx = this.nodes[2 * v], vz = this.nodes[2 * v + 1];
-      const d = Math.hypot(ux - centerX, uz - centerZ);
       const len = Math.hypot(vx - ux, vz - uz);
-      if (d >= minDist && d <= maxDist && len >= 10) {
-        return { u, v };
-      }
+      if (len < 10) return null;
+      const d = Math.hypot(ux - centerX, uz - centerZ);
+      return { u, v, d };
+    };
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const idx = pool[(seed * 97 + attempt * 131) % total];
+      const c = evalEdge(idx);
+      if (c && c.d >= minDist && c.d <= maxDist) return { u: c.u, v: c.v };
     }
-    const [u, v] = this.edges[seed % total];
-    return { u, v };
+    // Barrido completo: nunca devolver un tramo fuera del rango pedido.
+    for (let k = 0; k < total; k++) {
+      const c = evalEdge(pool[k]);
+      if (c && c.d >= minDist && c.d <= maxDist) return { u: c.u, v: c.v };
+    }
+    return null;
   }
 
   _initCars() {
@@ -109,10 +131,7 @@ export class TrafficAndPeds {
     const variants = ['pickup_minera', 'colectivo', 'bus_minero', 'sedan', 'colectivo', 'pickup_minera'];
 
     // Ruta minera: ejes sintéticos roadIdx=-1 que avanzan hacia el norte (-Z)
-    const routeForward = this.edges.filter((e) => {
-      if (e[2] !== -1) return false;
-      return this.nodes[e[1] * 2 + 1] < this.nodes[e[0] * 2 + 1];
-    });
+    const routeForward = this.routeForwardEdges;
     const routeCarCount = routeForward.length
       ? Math.max(0, Math.min(6, this.maxCars - 4))
       : 0;
@@ -121,6 +140,16 @@ export class TrafficAndPeds {
 
     for (let i = 0; i < this.maxCars; i++) {
       const isRoute = routeCarCount > 0 && i >= this.maxCars - routeCarCount;
+      let edge;
+      if (isRoute) {
+        const re = routeForward[routeIdx % routeForward.length];
+        edge = { u: re[0], v: re[1] };
+      } else {
+        edge = this._pickSpawnEdge(this.focusStart.x, this.focusStart.z, 20, 220, i + 1)
+          || this._pickSpawnEdge(this.focusStart.x, this.focusStart.z, 0, Infinity, i + 1);
+        // Sin vía urbana real no se crea un auto de ciudad sobre un eje sintético.
+        if (!edge) continue;
+      }
       const variant = isRoute
         ? (routeIdx % 2 === 0 ? 'bus_minero' : 'pickup_minera')
         : variants[i % variants.length];
@@ -130,15 +159,7 @@ export class TrafficAndPeds {
       const veh = new VehicleController(this.THREE, { variant, color, x: 0, z: 0, groundAt: this.groundAt });
       this.group.add(veh.mesh);
       this.vehicles.push(veh);
-
-      let edge;
-      if (isRoute) {
-        const re = routeForward[(routeIdx * 2) % routeForward.length];
-        edge = { u: re[0], v: re[1] };
-        routeIdx++;
-      } else {
-        edge = this._pickSpawnEdge(this.focusStart.x, this.focusStart.z, 20, 220, i + 1);
-      }
+      if (isRoute) routeIdx++;
       const ai = {
         vehicle: veh,
         route: isRoute,
@@ -271,8 +292,33 @@ export class TrafficAndPeds {
   update(dt, focusX = 0, focusZ = 0, timeSec = 0, colliderGrid = null) {
     const hour = Number.isFinite(this.clock?.hour) ? this.clock.hour : 10.5;
     const cityDensity = densityAt(hour, 'city');
-    const activeCityLimit = Math.max(1, Math.min(this.cityCarCount ?? this.cars.length, Math.ceil((this.cityCarCount ?? this.cars.length) * cityDensity)));
+    const cityTotal = this.cityCarCount ?? this.cars.length;
+    const activeCityLimit = Math.max(1, Math.min(cityTotal, Math.ceil(cityTotal * cityDensity)));
+    // Ruta minera: la actividad sigue los turnos (07:00 / 19:00); de
+    // madrugada queda una unidad de apoyo y nunca supera la flota asignada.
+    const routeDensity = densityAt(hour, 'route');
+    const routeTotal = this.routeCarCount ?? 0;
+    const activeRouteLimit = routeTotal > 0
+      ? Math.max(1, Math.min(routeTotal, Math.round(routeTotal * routeDensity)))
+      : 0;
+
+    // Clasificar activos ANTES de mover: los autos ocultos por densidad no
+    // deben frenar a los activos como si fueran líderes detenidos en el tramo.
+    const activeFlags = new Uint8Array(this.cars.length);
     let citySeen = 0;
+    let routeSeen = 0;
+    for (let i = 0; i < this.cars.length; i++) {
+      const ai = this.cars[i];
+      const veh = ai.vehicle;
+      if (veh.isPlayerDriven || veh.claimedByPlayer) {
+        activeFlags[i] = 1;
+      } else if (ai.route) {
+        if (routeSeen++ < activeRouteLimit) activeFlags[i] = 1;
+      } else if (citySeen++ < activeCityLimit) {
+        activeFlags[i] = 1;
+      }
+    }
+
     // 1. Actualizar autos IA
     for (let i = 0; i < this.cars.length; i++) {
       const ai = this.cars[i];
@@ -289,14 +335,11 @@ export class TrafficAndPeds {
         continue;
       }
 
-      // Densidad horaria: autos urbanos inactivos se ocultan y no se mueven;
-      // los de Ruta 24 circulan siempre (turnos mineros).
-      if (!ai.route) {
-        const myCityIndex = citySeen++;
-        if (myCityIndex >= activeCityLimit) {
-          veh.mesh.visible = false;
-          continue;
-        }
+      // Densidad horaria: autos inactivos (ciudad o Ruta 24) se ocultan y no
+      // se mueven ni participan del seguimiento de líderes.
+      if (!activeFlags[i]) {
+        veh.mesh.visible = false;
+        continue;
       }
 
       const ux = this.nodes[2 * ai.fromNode], uz = this.nodes[2 * ai.fromNode + 1];
@@ -316,7 +359,7 @@ export class TrafficAndPeds {
       }
       if (!mustStop) {
         for (let j = 0; j < this.cars.length; j++) {
-          if (i === j) continue;
+          if (i === j || !activeFlags[j]) continue;
           const other = this.cars[j];
           if (other.vehicle.isPlayerDriven || other.vehicle.claimedByPlayer) continue;
           if (other.fromNode === ai.fromNode && other.toNode === ai.toNode) {
@@ -345,14 +388,28 @@ export class TrafficAndPeds {
         const prev = ai.fromNode;
         const curr = ai.toNode;
         const neighbors = this.adj.get(curr) || [];
-        let candidates = neighbors.filter((e) => e.to !== prev);
-        if (!candidates.length) candidates = neighbors;
+        // Cada flota queda confinada a su dominio vial: la Ruta 24 solo usa
+        // ejes roadIdx=-1 (nunca el ramal Hales -2 ni el empalme OSM -3) y los
+        // autos urbanos solo ejes OSM roadIdx>=0 (nunca suben a la ruta).
+        const inDomain = neighbors.filter((e) => (
+          ai.route ? e.roadIdx === -1 : (e.roadIdx ?? 0) >= 0
+        ));
+        let candidates = inDomain.filter((e) => e.to !== prev);
+        if (!candidates.length) candidates = inDomain;
 
         if (candidates.length) {
           const pick = candidates[(i + Math.floor(timeSec)) % candidates.length];
           ai.fromNode = curr;
           ai.toNode = pick.to;
           ai.progress = 0;
+        } else if (ai.route) {
+          const fwd = this.routeForwardEdges;
+          if (fwd.length) {
+            const re = fwd[(i + Math.floor(timeSec)) % fwd.length];
+            ai.fromNode = re[0];
+            ai.toNode = re[1];
+            ai.progress = 0;
+          }
         } else {
           const resp = this._pickSpawnEdge(focusX, focusZ, 95, 210, i + Math.floor(timeSec));
           if (resp) {
@@ -368,10 +425,12 @@ export class TrafficAndPeds {
         w.spinPivot.rotation.x -= (ai.speed * dt) / w.radius;
       }
 
-      // Reciclar autos muy lejanos y ocultar más allá de 145m para cuidar draw calls en GT 640
+      // Reciclar autos urbanos muy lejanos y ocultar más allá de 145m para cuidar
+      // draw calls en GT 640. Los de Ruta 24 NO se reciclan a la ciudad: siguen
+      // su recorrido minero aunque el jugador esté lejos (solo se ocultan).
       const carDist = Math.hypot(veh.x - focusX, veh.z - focusZ);
       veh.mesh.visible = carDist <= 145;
-      if (carDist > 265 && this.edges.length > 8) {
+      if (!ai.route && carDist > 265 && this.edges.length > 8) {
         const resp = this._pickSpawnEdge(focusX, focusZ, 105, 195, i * 13 + Math.floor(timeSec));
         if (resp) {
           ai.fromNode = resp.u;

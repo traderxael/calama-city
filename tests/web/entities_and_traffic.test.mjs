@@ -7,6 +7,7 @@ import { PlayerController } from '../../web/src/entities/PlayerController.js';
 import { VehicleController } from '../../web/src/entities/VehicleController.js';
 import { TrafficAndPeds } from '../../web/src/entities/TrafficAndPeds.js';
 import { ThirdPersonCamera } from '../../web/src/entities/ThirdPersonCamera.js';
+import { elevationAt } from '../../web/src/world/TerrainNorth.js';
 
 test('PlayerController moves, animates limbs, jumps and respects SpatialGrid building colliders', () => {
   const grid = new SpatialGrid(20);
@@ -122,21 +123,45 @@ test('TrafficAndPeds respects directed oneway graph edges and stops at red traff
   assert.equal(Number.isFinite(cam.position.x), true);
 });
 
-test('ThirdPersonCamera clamps above terrain so panorama does not sink into pit rim', () => {
-  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 32000);
+test('ThirdPersonCamera clamps above the real north slope terrain (not a constant fake height)', () => {
+  const cam = new THREE.PerspectiveCamera(60, 16 / 9, 0.2, 32000);
   const camCtrl = new ThirdPersonCamera(cam);
-  camCtrl.presetIndex = 2; // panorámica
-  camCtrl.pitch = 0.22;
-  const focus = { x: 2801, y: 600, z: -17393, yaw: 0, inVehicle: false, groundAt: () => 640 };
+  // Real north slope heading up toward the mines; camera faces south so it sits uphill (north) of target.
+  const tx = 0, tz = -10000, ty = elevationAt(tx, tz);
+  assert.ok(ty > 250, `expected elevated real terrain, got ${ty}`);
+  camCtrl.presetIndex = 0; // close third-person, low pitch
+  camCtrl.pitch = -0.08;
+  camCtrl.yaw = Math.PI; // target looks south (+Z), camera goes north (-Z) uphill
+  const focus = { x: tx, y: ty, z: tz, yaw: Math.PI, inVehicle: false, groundAt: elevationAt };
   for (let i = 0; i < 200; i++) camCtrl.update(0.016, focus);
-  assert.ok(cam.position.y >= 641.8, `camera sank into slope: y=${cam.position.y}`);
-
-  // Sin groundAt sigue comportándose igual (compatibilidad)
+  const camGround = elevationAt(cam.position.x, cam.position.z);
+  assert.ok(cam.position.y >= camGround + 1.79, `camera sank into real slope: y=${cam.position.y} ground=${camGround}`);
+  // Without groundAt the camera keeps its old free-flight behavior (compatibility)
   camCtrl.presetIndex = 0;
   const cam2 = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 32000);
   const c2 = new ThirdPersonCamera(cam2);
   for (let i = 0; i < 50; i++) c2.update(0.016, { x: 0, y: 0, z: 0, yaw: 0, inVehicle: false });
   assert.ok(Number.isFinite(cam2.position.y) && cam2.position.y > 0);
+});
+
+test('Player contact shadow follows elevated terrain and shrinks while jumping', () => {
+  const groundAt = (x, z) => elevationAt(x, z);
+  const player = new PlayerController(THREE, { x: 0, z: -10000, groundAt });
+  const ground = elevationAt(0, -10000);
+  assert.ok(ground > 250);
+  assert.ok(Math.abs(player.y - ground) < 1e-6);
+  // Shadow is a child of mesh root (which sits at player.y): its world Y must be ~ground + 0.03
+  const worldShadowY = () => player.mesh.position.y + player.shadowBlob.position.y;
+  assert.ok(Math.abs(worldShadowY() - (ground + 0.03)) < 0.02,
+    `shadow should rest on elevated ground, got y=${worldShadowY()} (ground=${ground})`);
+  // Simulate a jump: shadow must remain at ground level, only shrink
+  player.vy = 6.8;
+  player.onGround = false;
+  player.update(0.05, { forward: 0, right: 0, sprint: false, jump: false }, 0, null);
+  assert.ok(player.y > ground + 0.1, 'player should be airborne');
+  assert.ok(Math.abs(worldShadowY() - (elevationAt(player.x, player.z) + 0.03)) < 0.05,
+    `airborne shadow should stay on ground, got ${worldShadowY()}`);
+  assert.ok(player.shadowBlob.scale.x < 1, 'shadow should shrink while airborne');
 });
 
 test('VehicleController and PlayerController merge static sub-parts to keep GT 640 draw calls low', () => {

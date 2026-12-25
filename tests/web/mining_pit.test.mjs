@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 
 import * as THREE from '../../web/vendor/three.module.min.js';
 import { buildPitGeometry, buildMiningRegion, route24Graph } from '../../web/src/world/MiningRegion.js';
-import { CHUQUI, HALES, elevationAt, pitBowlY } from '../../web/src/world/TerrainNorth.js';
+import { SpatialGrid } from '../../web/src/physics/SpatialGrid.js';
+import {
+  CHUQUI, HALES, HALES_ACCESS, MIRADOR, elevationAt, pitBowlY, pitRadius,
+} from '../../web/src/world/TerrainNorth.js';
 
 test('buildPitGeometry for Chuquicamata spans real radii and 1000 m depth in one geometry', () => {
   const geo = buildPitGeometry(THREE, CHUQUI);
@@ -79,26 +82,158 @@ test('buildMiningRegion exposes real pit outlines and animates a larger CAEX fle
   }
 });
 
-test('route24Graph connects sequentially from city edge to Chuqui mirador', () => {
+test('route24Graph connects city edge → Chuqui mirador and branches to Hales access', () => {
   const base = 1000;
-  const { nodes, edges } = route24Graph(base);
-  assert.ok(nodes.length >= 10);
-  assert.ok(edges.length >= 5);
-  for (const [u, v, roadIdx] of edges) {
-    assert.equal(roadIdx, -1);
-    assert.equal(Math.abs(v - u), 1, 'sequential connection (ida y vuelta)');
-    assert.ok(u >= base && v < base + nodes.length / 2);
+  const g = route24Graph(base);
+  const { nodes, edges, points, accessPoints } = g;
+  const nodeCount = nodes.length / 2;
+  assert.ok(nodeCount >= 15);
+  assert.ok(edges.length >= 20);
+  assert.ok(points.length >= 8, 'subdivided Ruta 24 points');
+  assert.ok(accessPoints.length >= 4, 'subdivided Hales access points');
+
+  const routeEdge = (u, v) => edges.some(([a, b, rc]) => rc === -1 && a === u && b === v);
+  for (let i = 0; i < points.length - 1; i++) {
+    assert.ok(routeEdge(base + i, base + i + 1), `missing forward Ruta 24 edge ${i}`);
+    assert.ok(routeEdge(base + i + 1, base + i), `missing reverse Ruta 24 edge ${i}`);
   }
-  // Forward chain exists: every node except last has an outgoing edge to next
-  for (let i = 0; i < nodes.length / 2 - 1; i++) {
-    assert.ok(edges.some(([u, v]) => u === base + i && v === base + i + 1), `missing forward edge ${i}`);
+  // Route last node = Mirador deck approach, NOT Hales access terminal
+  const lastRoute = points[points.length - 1];
+  assert.ok(Math.abs(lastRoute[0] - MIRADOR.x) < 2 && Math.abs(lastRoute[1] - (MIRADOR.z + 16)) < 2,
+    `last route point (${lastRoute})`);
+  const lastAccess = accessPoints[accessPoints.length - 1];
+  assert.ok(Math.abs(lastAccess[0] - HALES_ACCESS.x) < 1 && Math.abs(lastAccess[1] - HALES_ACCESS.z) < 1);
+
+  // Access branch: accessPoints[0] is the shared Ruta 24 junction [620,-10900],
+  // already present as a route node; branch nodes start at accessPoints[1].
+  const branchBase = base + points.length;
+  const branchNodes = accessPoints.length - 1;
+  assert.equal(nodeCount, points.length + branchNodes, 'access start must reuse the route junction node');
+  assert.equal(g.joinIndex >= 0, true);
+  assert.ok(Math.abs(points[g.joinIndex][0] - 620) < 5 && Math.abs(points[g.joinIndex][1] + 10900) < 5,
+    `join node should be [620,-10900], got ${points[g.joinIndex]}`);
+  assert.ok(Math.abs(accessPoints[0][0] - points[g.joinIndex][0]) < 1 && Math.abs(accessPoints[0][1] - points[g.joinIndex][1]) < 1);
+  assert.ok(edges.some(([a, b, rc]) => rc === -2 && a === base + g.joinIndex && b === branchBase), 'branch joins Ruta 24');
+  assert.ok(edges.some(([a, b, rc]) => rc === -2 && a === branchBase && b === base + g.joinIndex), 'branch joins Ruta 24 bidirectionally');
+  for (let i = 0; i < branchNodes - 1; i++) {
+    assert.ok(edges.some(([a, b, rc]) => rc === -2 && a === branchBase + i && b === branchBase + i + 1), `access edge ${i}`);
+    assert.ok(edges.some(([a, b, rc]) => rc === -2 && a === branchBase + i + 1 && b === branchBase + i), `reverse access edge ${i}`);
   }
-  const last = nodes.length / 2 - 1;
-  const lx = nodes[last * 2], lz = nodes[last * 2 + 1];
-  assert.ok(Math.abs(lx - CHUQUI.cx) < 200 && Math.abs(lz - (CHUQUI.cz + CHUQUI.rz + 180)) < 300, `last node (${lx},${lz})`);
-  // Nodes every ~800-1200 m along the route (drivable segments, not one 14 km jump)
-  for (let i = 1; i < nodes.length / 2; i++) {
-    const d = Math.hypot(nodes[i * 2] - nodes[(i - 1) * 2], nodes[i * 2 + 1] - nodes[(i - 1) * 2 + 1]);
+
+  // Every edge must reference valid synthetic nodes and every node must be reachable
+  for (const [u, v, rc] of edges) {
+    assert.ok(Number.isInteger(u) && Number.isInteger(v));
+    assert.ok(u >= base && u < base + nodeCount && v >= base && v < base + nodeCount, `edge out of range ${u},${v}`);
+    assert.ok(rc === -1 || rc === -2, `unexpected roadIdx ${rc}`);
+  }
+
+  // Neither Ruta 24 nor the Hales access crosses a pit interior
+  for (const poly of [points, accessPoints]) {
+    for (let i = 0; i < poly.length - 1; i++) {
+      const [ax, az] = poly[i];
+      const [bx, bz] = poly[i + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      const steps = Math.max(1, Math.ceil(len / 20));
+      for (let s = 0; s <= steps; s++) {
+        const t = s / steps;
+        const x = ax + (bx - ax) * t;
+        const z = az + (bz - az) * t;
+        assert.ok(pitRadius(CHUQUI, x, z) > 1.002, `route enters Chuqui pit at (${x|0},${z|0})`);
+        assert.ok(pitRadius(HALES, x, z) > 1.002, `route enters Hales pit at (${x|0},${z|0})`);
+      }
+    }
+  }
+  // Nodes every ~300-1600 m (drivable segments, not one 14 km jump)
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]);
     assert.ok(d > 300 && d < 1600, `segment ${i} length ${d}`);
   }
+});
+
+test('route24Graph stitches to the nearest OSM node when an osmGraph is supplied', () => {
+  // Fake OSM graph: node 0 at (0,0), node 1 near Ruta 24 start (1150,-3270)
+  const osm = { nodes: [0, 0, 1150, -3270], edges: [[0, 1, 0, 0]] };
+  const g = route24Graph(2, osm);
+  const join = g.edges.find(([u, v, rc]) => rc === -3 && u === 1 && v === 2);
+  assert.ok(join, `expected OSM stitch edge 1<->base, got ${JSON.stringify(g.edges.filter(e => e[2] === -3))}`);
+  assert.ok(g.edges.some(([u, v, rc]) => rc === -3 && u === 2 && v === 1));
+});
+
+test('pit floor and apron align with walkable elevationAt (no +1 m float)', () => {
+  for (const pit of [CHUQUI, HALES]) {
+    const geo = buildPitGeometry(THREE, pit);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.updateMatrixWorld(true);
+    for (const r of [0.05, 0.12, 0.45, 0.7]) {
+      for (const a of [0.3, 1.7, 3.0, 4.6]) {
+        const x = pit.cx + Math.cos(a) * pit.rx * r;
+        const z = pit.cz + Math.sin(a) * pit.rz * r;
+        const hits = new THREE.Raycaster(
+          new THREE.Vector3(x, pit.rimY + 300, z),
+          new THREE.Vector3(0, -1, 0),
+        ).intersectObject(mesh, false);
+        assert.ok(hits.length > 0, `pit mesh has a hole at r=${r}`);
+        const diff = hits[0].point.y - elevationAt(x, z);
+        // El fondo (r<=0.15) coincide exacto; en laderas la malla de bancos
+        // (64 segmentos angulares + 50 anillos) queda <1.4 m sobre la cota
+        // continua: nunca el viejo desfase de +1 m flotante en todo el rajo.
+        if (r <= 0.15) {
+          assert.ok(Math.abs(diff) < 0.1, `pit floor off by ${diff.toFixed(2)} m at r=${r} (${pit.cx})`);
+        } else {
+          assert.ok(diff > -0.2 && diff < 1.4, `pit surface off by ${diff.toFixed(2)} m at r=${r} (${pit.cx})`);
+        }
+      }
+    }
+    // Falda exterior: empalma ~0.35 m sobre elevationAt (antes el borde del
+    // rajo quedaba elevado hasta 1 m y el apron en voladizo sobre el terreno).
+    for (const r of [1.03, 1.12, 1.2]) {
+      for (const a of [0.5, 2.2, 4.1]) {
+        const x = pit.cx + Math.cos(a) * pit.rx * r;
+        const z = pit.cz + Math.sin(a) * pit.rz * r;
+        const hits = new THREE.Raycaster(
+          new THREE.Vector3(x, pit.rimY + 300, z),
+          new THREE.Vector3(0, -1, 0),
+        ).intersectObject(mesh, false);
+        assert.ok(hits.length > 0, `apron has a hole at r=${r}`);
+        const diff = hits[0].point.y - elevationAt(x, z);
+        // El empalme del collado de Hales es empinado: la cuerda entre anillos
+        // (1.17→1.22 = 36 m) puede quedar ~1 m sobre la cota continua.
+        assert.ok(diff > -0.2 && diff < 1.6, `apron off by ${diff.toFixed(2)} m at r=${r} (${pit.cx})`);
+      }
+    }
+  }
+  assert.equal(pitBowlY(CHUQUI, 0.1), CHUQUI.rimY - CHUQUI.depthM);
+  assert.equal(pitBowlY(HALES, 0.1), HALES.rimY - HALES.depthM);
+});
+
+test('Mining colliders leave spawns clear, block mirador rails and Hales garita', () => {
+  const grid = new SpatialGrid(32);
+  buildMiningRegion(THREE, grid);
+
+  const halesSpawn = grid.resolveCircle(HALES_ACCESS.spawnX, HALES_ACCESS.spawnZ, 0.9);
+  assert.equal(halesSpawn.hit, false, 'Hales spawn must be outside the garita collider');
+  assert.ok(Math.abs(elevationAt(HALES_ACCESS.x, HALES_ACCESS.z) - HALES.rimY) < 2,
+    'Hales access must sit on the flattened rim shelf, not a 68 m slope');
+  assert.ok(pitRadius(HALES, HALES_ACCESS.x, HALES_ACCESS.z) > 1.2, 'Hales access outside pit');
+
+  const mirSpawn = grid.resolveCircle(MIRADOR.spawnX, MIRADOR.spawnZ, 0.9);
+  assert.equal(mirSpawn.hit, false, 'Mirador spawn must be walkable on the deck');
+
+  const mx = MIRADOR.x, mz = MIRADOR.z;
+  const blocked = [
+    [mx, mz - 28.5], // north edge over the pit (previous 38 m gap fixed)
+    [mx - 30, mz - 28.5],
+    [mx + 30, mz - 28.5],
+    [mx - 90.5, mz], // side rails
+    [mx + 90.5, mz],
+    [mx + 50, mz + 28.5], // south rail outside the access gap
+    [mx - 50, mz + 28.5],
+    [HALES.cx + HALES.rx + 240 - 8, HALES.cz], // inside garita
+  ];
+  for (const [x, z] of blocked) {
+    const r = grid.resolveCircle(x, z, 0.5);
+    assert.equal(r.hit, true, `expected railing/garita collision at (${x.toFixed(1)}, ${z.toFixed(1)})`);
+  }
+  const gap = grid.resolveCircle(mx, mz + 28.5, 0.5);
+  assert.equal(gap.hit, false, 'south access gap must stay open to enter the mirador');
 });

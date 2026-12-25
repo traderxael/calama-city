@@ -1,5 +1,5 @@
 import * as BufferGeometryUtils from '../../vendor/BufferGeometryUtils.js';
-import { CHUQUI, HALES, MIRADOR, ROUTE24_POINTS, elevationAt, pitBowlY } from './TerrainNorth.js';
+import { CHUQUI, HALES, HALES_ACCESS, HALES_ACCESS_ROAD, MIRADOR, ROUTE24_POINTS, elevationAt, pitBowlY } from './TerrainNorth.js';
 
 export { CHUQUI, HALES };
 
@@ -22,8 +22,8 @@ export const EXPANDED_LANDMARKS = [
     rx: CHUQUI.rx,
     rz: CHUQUI.rz,
     // Spawn en el Mirador Patio 7, plataforma en voladizo sobre el borde sur real
-    spawnX: MIRADOR.x,
-    spawnZ: MIRADOR.z + 14,
+    spawnX: MIRADOR.spawnX,
+    spawnZ: MIRADOR.spawnZ,
   },
   {
     kind: 'ministro_hales',
@@ -33,8 +33,9 @@ export const EXPANDED_LANDMARKS = [
     cz: HALES.cz,
     rx: HALES.rx,
     rz: HALES.rz,
-    spawnX: HALES.cx + HALES.rx + 240,
-    spawnZ: HALES.cz,
+    // Estacionamiento exterior al este del rajo, fuera de la garita
+    spawnX: HALES_ACCESS.spawnX,
+    spawnZ: HALES_ACCESS.spawnZ,
   },
   {
     kind: 'parque_eolico',
@@ -106,31 +107,80 @@ function buildCaexTruck(THREE, sharedMat) {
 }
 
 
-/**
- * Grafo sintético de la Ruta 24 (ida y vuelta): nodos cada ~1000 m desde el
- * borde urbano hasta el Mirador Sur de Chuquicamata, con offset para anexar
- * al grafo OSM existente. roadIdx=-1 marca la ruta minera.
- */
-export function route24Graph(baseNode = 0) {
+function subdividePolyline(polyline, stepM = 1000) {
   const pts = [];
-  for (let i = 0; i < ROUTE24_POINTS.length - 1; i++) {
-    const [ax, az] = ROUTE24_POINTS[i];
-    const [bx, bz] = ROUTE24_POINTS[i + 1];
+  for (let i = 0; i < polyline.length - 1; i++) {
+    const [ax, az] = polyline[i];
+    const [bx, bz] = polyline[i + 1];
     const len = Math.hypot(bx - ax, bz - az);
-    const steps = Math.max(1, Math.round(len / 1000));
+    const steps = Math.max(1, Math.round(len / stepM));
     for (let s = 0; s < steps; s++) {
       pts.push([ax + ((bx - ax) * s) / steps, az + ((bz - az) * s) / steps]);
     }
   }
-  pts.push(ROUTE24_POINTS[ROUTE24_POINTS.length - 1]);
+  if (polyline.length) pts.push(polyline[polyline.length - 1].slice());
+  return pts;
+}
+
+/**
+ * Grafo sintético de la Ruta 24 (ida y vuelta): nodos cada ~1000 m desde el
+ * borde urbano hasta el Mirador Sur de Chuquicamata, con el ramal al
+ * estacionamiento de Ministro Hales (HALES_ACCESS_ROAD) y empalme al grafo OSM
+ * real cuando se entrega `osmGraph`.
+ * roadIdx: -1 = Ruta 24 minera, -2 = acceso Ministro Hales, -3 = empalme OSM.
+ */
+export function route24Graph(baseNode = 0, osmGraph = null) {
+  const routePts = subdividePolyline(ROUTE24_POINTS);
+  const accessAll = subdividePolyline(HALES_ACCESS_ROAD);
+  // El acceso nace en el cruce [620,-10900] de la Ruta 24: empalmar ese nodo
+  // existente en vez de duplicar coordenadas.
+  let joinIdx = 0;
+  let bestJoinD = Infinity;
+  const [jx, jz] = accessAll[0];
+  for (let i = 0; i < routePts.length; i++) {
+    const d = Math.hypot(routePts[i][0] - jx, routePts[i][1] - jz);
+    if (d < bestJoinD) {
+      bestJoinD = d;
+      joinIdx = i;
+    }
+  }
+  const accessPts = accessAll.slice(1);
+  const pts = [...routePts, ...accessPts];
   const nodes = [];
   for (const [x, z] of pts) nodes.push(x, z);
   const edges = [];
-  for (let i = 0; i < pts.length - 1; i++) {
+  for (let i = 0; i < routePts.length - 1; i++) {
     edges.push([baseNode + i, baseNode + i + 1, -1, 0]);
     edges.push([baseNode + i + 1, baseNode + i, -1, 0]);
   }
-  return { nodes, edges, points: pts };
+  const branchBase = baseNode + routePts.length;
+  if (accessPts.length && bestJoinD < 5) {
+    edges.push([baseNode + joinIdx, branchBase, -2, 0]);
+    edges.push([branchBase, baseNode + joinIdx, -2, 0]);
+    for (let i = 0; i < accessPts.length - 1; i++) {
+      edges.push([branchBase + i, branchBase + i + 1, -2, 0]);
+      edges.push([branchBase + i + 1, branchBase + i, -2, 0]);
+    }
+  }
+  if (osmGraph && Array.isArray(osmGraph.nodes) && osmGraph.nodes.length >= 2) {
+    const oCount = Math.floor(osmGraph.nodes.length / 2);
+    let nearest = -1;
+    let nearestD2 = Infinity;
+    for (let i = 0; i < oCount; i++) {
+      const dx = osmGraph.nodes[2 * i] - routePts[0][0];
+      const dz = osmGraph.nodes[2 * i + 1] - routePts[0][1];
+      const d2 = dx * dx + dz * dz;
+      if (d2 < nearestD2) {
+        nearestD2 = d2;
+        nearest = i;
+      }
+    }
+    if (nearest >= 0 && nearestD2 <= 800 * 800) {
+      edges.push([nearest, baseNode, -3, 0]);
+      edges.push([baseNode, nearest, -3, 0]);
+    }
+  }
+  return { nodes, edges, points: routePts, accessPoints: accessAll, joinIndex: joinIdx };
 }
 
 /**
@@ -196,9 +246,9 @@ export function buildPitGeometry(THREE, pit, opts = {}) {
     const r0 = 1 - 0.85 * s0;
     const r1 = 1 - 0.85 * s1;
     const rT = r0 + (r1 - r0) * 0.55;
-    const y0 = pitBowlY(pit, r0) + 1;
-    const yT = pitBowlY(pit, rT) + 1;
-    const y1 = pitBowlY(pit, r1) + 1;
+    const y0 = pitBowlY(pit, r0);
+    const yT = pitBowlY(pit, rT);
+    const y1 = pitBowlY(pit, r1);
     const cTread = colorAt(s0, 0, b);
     const cRiser = colorAt(s1, 0, b).multiplyScalar(0.72);
     for (let sgi = 0; sgi < segs; sgi++) {
@@ -216,8 +266,8 @@ export function buildPitGeometry(THREE, pit, opts = {}) {
       pushTri(m0, i1, i0, cr, 'inward');
     }
   }
-  // Fondo mineral plano
-  const yBot = pitBowlY(pit, 0.15) + 1;
+  // Fondo mineral plano (misma cota que elevationAt dentro del rajo)
+  const yBot = pitBowlY(pit, 0.15);
   const cBot = new THREE.Color(0x2d7b74);
   for (let sgi = 0; sgi < segs; sgi++) {
     const a0 = (sgi / segs) * Math.PI * 2;
@@ -232,7 +282,7 @@ export function buildPitGeometry(THREE, pit, opts = {}) {
   const apronPoint = (r, a) => {
     const raw = pt(r, a, 0);
     const y = r <= 1.0
-      ? pitBowlY(pit, 1) + 1
+      ? pitBowlY(pit, 1)
       : elevationAt(raw[0], raw[2]) + 0.35;
     return [raw[0], y, raw[2]];
   };
@@ -361,8 +411,8 @@ export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null)
     staticParts.push(geo);
   };
   addElevatedRoad(route24Graph(0).points, 18);
-  addElevatedRoad([[620, -10900], [2400, -11800], [2350, -9008]], 12, 0x4a4d52); // acceso Ministro Hales
-  addElevatedRoad([[MIRADOR.x, MIRADOR.z + 16], [3900, -17150], [4750, -17350], [5400, -17600]], 12, 0x4a4d52); // spur planta MH
+  addElevatedRoad(HALES_ACCESS_ROAD, 12, 0x4a4d52); // acceso este a Ministro Hales
+  addElevatedRoad([[MIRADOR.spawnX, MIRADOR.spawnZ], [3900, -17150], [4750, -17350], [5400, -17600]], 12, 0x4a4d52); // spur planta MH
   addRoadStrip(2150, -2450, 3360, -1450, 12, 0x8b7355); // camino de ripio Parque Eólico
   addRoadStrip(2000, 260, 2605, 260, 12, 0x555860); // acceso Obelisco Topáter
 
@@ -399,9 +449,17 @@ export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null)
   addBoxStatic(90, 18, 3, signX, signY + 9, signZ, 0xd85322); // letrero Chuquicamata Codelco
   addBoxStatic(3, 16, 3, signX - 36, signY + 8, signZ, 0x33373d);
   addBoxStatic(3, 16, 3, signX + 36, signY + 8, signZ, 0x33373d);
-  // Baranda del mirador en el borde del voladizo, con el centro libre para mirar el rajo
-  for (const i of [-2, -1, 1, 2]) {
-    addBoxStatic(34, 3.2, 1.6, MIRADOR.x + i * 36, mirY + 1.6, mirZ - MIRADOR.halfZ + 2, 0x8a95a0);
+  // Barandas perimetrales del mirador: filo norte completo sobre el rajo
+  // (antes había un vano central de 38 m sin protección), laterales y borde
+  // sur con vano de acceso de 20 m alineado con la Ruta 24 / spawn.
+  const railHex = 0x8a95a0;
+  const railH = 3.2;
+  for (const dx of [-72, -36, 0, 36, 72]) {
+    addBoxStatic(36.6, railH, 1.6, MIRADOR.x + dx, mirY + railH / 2, mirZ - MIRADOR.halfZ + 2, railHex);
+  }
+  for (const sx of [-1, 1]) {
+    addBoxStatic(1.6, railH, 56, MIRADOR.x + sx * (MIRADOR.halfX - 1), mirY + railH / 2, mirZ, railHex);
+    addBoxStatic(80, railH, 1.6, MIRADOR.x + sx * 50, mirY + railH / 2, mirZ + MIRADOR.halfZ - 2, railHex);
   }
 
   // Fundición y chimenea industrial al este del rajo
@@ -422,7 +480,7 @@ export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null)
     const rF = 1 - 0.85 * s;
     const ex = CHUQUI.cx + 260;
     const ez = CHUQUI.cz + CHUQUI.rz * rF;
-    const ey = pitBowlY(CHUQUI, rF) + 1;
+    const ey = pitBowlY(CHUQUI, rF);
     const exParts = [];
     const addPart = (geo, hex, x, y, z, rx2 = 0, ry2 = 0, rz2 = 0) => {
       if (rx2) geo.rotateX(rx2);
@@ -546,7 +604,7 @@ export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null)
     const approxCirc = Math.PI * (rx + rz); // ~perímetro elíptico simplificado
     return {
       cx: pit.cx, cz: pit.cz, rx, rz,
-      y: pitBowlY(pit, rF) + 1,
+      y: pitBowlY(pit, rF),
       speed: dir * ((2 * Math.PI * linear) / Math.max(100, approxCirc)),
       angle,
     };
@@ -598,17 +656,31 @@ export function buildMiningRegion(THREE, colliderGrid = null, gltfLoader = null)
     }, undefined, () => {});
   }
 
-  // Colisiones: caseta del mirador, ruta minera (consultas viales) y Topáter
+  // Colisiones: caseta y barandas del mirador, garita Hales, accesos y Topáter
   if (colliderGrid) {
+    const mx = MIRADOR.x;
     const mz2 = MIRADOR.z;
     colliderGrid.addPolygon([
       CHUQUI.cx - 125, mz2 - 8, CHUQUI.cx - 55, mz2 - 8,
       CHUQUI.cx - 55, mz2 + 28, CHUQUI.cx - 125, mz2 + 28,
     ], { kind: 'mine_patio7' });
+    // Perímetro del mirador (filo norte completo, laterales y sur con vano central)
+    colliderGrid.addPolygon([mx - 92, mz2 - 30, mx + 92, mz2 - 30, mx + 92, mz2 - 27, mx - 92, mz2 - 27], { kind: 'mine_mirador_rail' });
+    colliderGrid.addPolygon([mx - 92, mz2 - 30, mx - 89, mz2 - 30, mx - 89, mz2 + 30, mx - 92, mz2 + 30], { kind: 'mine_mirador_rail' });
+    colliderGrid.addPolygon([mx + 89, mz2 - 30, mx + 92, mz2 - 30, mx + 92, mz2 + 30, mx + 89, mz2 + 30], { kind: 'mine_mirador_rail' });
+    colliderGrid.addPolygon([mx - 92, mz2 + 27, mx - 10, mz2 + 27, mx - 10, mz2 + 30, mx - 92, mz2 + 30], { kind: 'mine_mirador_rail' });
+    colliderGrid.addPolygon([mx + 10, mz2 + 27, mx + 92, mz2 + 27, mx + 92, mz2 + 30, mx + 10, mz2 + 30], { kind: 'mine_mirador_rail' });
+    // Garita de acceso este a Ministro Hales (spawn al oeste de la garita)
+    colliderGrid.addPolygon([
+      garX - 18, HALES.cz - 11, garX + 18, HALES.cz - 11,
+      garX + 18, HALES.cz + 11, garX - 18, HALES.cz + 11,
+    ], { kind: 'mine_hales_garita' });
     colliderGrid.addPolygon([2644, 254, 2656, 254, 2656, 266, 2644, 266], { kind: 'topater_obelisk' });
-    const rpts = route24Graph(0).points;
-    for (let i = 0; i < rpts.length - 1; i++) {
-      colliderGrid.addRoadSegment(rpts[i][0], rpts[i][1], rpts[i + 1][0], rpts[i + 1][1], { n: 'Ruta 24 Minera', w: 18 });
+    const rGraph = route24Graph(0);
+    for (const [pts, name, w] of [[rGraph.points, 'Ruta 24 Minera', 18], [rGraph.accessPoints, 'Acceso Ministro Hales', 12]]) {
+      for (let i = 0; i < pts.length - 1; i++) {
+        colliderGrid.addRoadSegment(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], { n: name, w });
+      }
     }
   }
 

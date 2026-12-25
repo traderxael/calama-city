@@ -15,7 +15,7 @@ import { EarthquakeSystem } from './core/EarthquakeSystem.js';
 import { CALAMA_NEWS_ITEMS, pickNpcLine } from './core/CalamaNews.js';
 import { EXPANDED_LANDMARKS, route24Graph } from './world/MiningRegion.js';
 import { elevationAt } from './world/TerrainNorth.js';
-import { createAtmosphereFX } from './world/AtmosphereFX.js';
+import { createAtmosphereFX, contextualFarAt } from './world/AtmosphereFX.js';
 import { WeatherLive } from './core/WeatherLive.js';
 
 const TIME_PRESETS = [
@@ -76,11 +76,14 @@ async function initCalamaCity() {
     if (!resp.ok) throw new Error(`HTTP ${resp.status} al cargar calama_map.json`);
     const mapData = await resp.json();
     // Agregar hitos mineros/energía/historia a la lista de búsqueda, GPS y misiones
-    mapData.landmarks = [...(mapData.landmarks || []), ...EXPANDED_LANDMARKS];
+    mapData.landmarks = [
+      ...(mapData.landmarks || []),
+      ...EXPANDED_LANDMARKS.map((lm) => ({ ...lm, expanded: true })),
+    ];
 
     // Anexar la Ruta 24 minera real (ciudad -> Chuquicamata) al grafo vial OSM
     if (mapData.graph) {
-      const r24 = route24Graph(Math.floor(mapData.graph.nodes.length / 2));
+      const r24 = route24Graph(Math.floor(mapData.graph.nodes.length / 2), mapData.graph);
       mapData.graph.nodes.push(...r24.nodes);
       mapData.graph.edges.push(...r24.edges);
     }
@@ -306,7 +309,7 @@ async function initCalamaCity() {
       const focus = getActiveFocus();
       if (!c) return;
       gpsCtrl.setDestination(c.x, c.z, c.targetName, focus.x, focus.z);
-      atmo.setWaypoint(c.x, c.z, 0xf5c242);
+      atmo.setWaypoint(c.x, c.z, 0xf5c242, elevationAt(c.x, c.z));
       hudRef?.showToast(`GPS contrato → ${c.targetName}`, 2600);
     };
 
@@ -331,7 +334,7 @@ async function initCalamaCity() {
       onNextContract: () => {
         const c = missions.cycleContract();
         hud.setCashAndContractUI(missions.cash, c);
-        atmo.setWaypoint(c.x, c.z, 0xf5c242);
+        atmo.setWaypoint(c.x, c.z, 0xf5c242, elevationAt(c.x, c.z));
         hud.showToast(`Nuevo contrato: ${c.title}`, 2800);
       },
       onCycleCamera: () => camCtrl.cyclePreset(),
@@ -365,19 +368,24 @@ async function initCalamaCity() {
         player.yaw = 1.25;
         player._syncTransform();
         camCtrl.yaw = 1.25;
-        atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
+        atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242, elevationAt(missions.activeContract.x, missions.activeContract.z));
       },
       getPlayerState: () => getActiveFocus(),
       getVehicles: () => traffic.vehicles,
       getContractTarget: () => missions.activeContract,
       onTeleport: (tx, tz) => {
-        // Si es uno de los hitos expandidos (mina/parque eólico/obelisco), usar su mirador/acceso seguro
-        const expLm = EXPANDED_LANDMARKS.find((l) => Math.hypot(l.cx - tx, l.cz - tz) < 5);
+        // Los hitos expandidos se buscan por su spawn o su centro real (el
+        // buscador ya entrega el spawn seguro: mirador, estacionamiento Hales...)
+        const expLm = EXPANDED_LANDMARKS.find((l) =>
+          Math.hypot((l.spawnX ?? l.cx) - tx, (l.spawnZ ?? l.cz) - tz) < 5 ||
+          Math.hypot(l.cx - tx, l.cz - tz) < 5);
         const safe = expLm
-          ? world.colliderGrid.resolveCircle(expLm.spawnX, expLm.spawnZ, 2.0)
+          ? world.colliderGrid.resolveCircle(expLm.spawnX ?? expLm.cx, expLm.spawnZ ?? expLm.cz, 2.0)
           : world.colliderGrid.resolveCircle(tx + 4, tz + 38, 2.0);
         player.teleportTo(safe.x, safe.z, world.colliderGrid);
-        const lookYaw = Math.atan2(-(tx - safe.x), -(tz - safe.z));
+        const lookX = expLm ? expLm.cx : tx;
+        const lookZ = expLm ? expLm.cz : tz;
+        const lookYaw = Math.atan2(-(lookX - safe.x), -(lookZ - safe.z));
         if (player.inVehicle) {
           player.inVehicle.yaw = lookYaw;
           player.inVehicle._syncTransform();
@@ -394,7 +402,7 @@ async function initCalamaCity() {
     hud.setCashAndContractUI(missions.cash, missions.activeContract);
     hud.setClockUI(clock);
     hud.setNewsHeadline(CALAMA_NEWS_ITEMS[0].tag, `${CALAMA_NEWS_ITEMS[0].text} (${CALAMA_NEWS_ITEMS[0].source})`);
-    atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
+    atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242, elevationAt(missions.activeContract.x, missions.activeContract.z));
 
     // Desbloquear Web Audio tras la primera interacción del usuario
     const unlockAudioOnce = () => {
@@ -443,7 +451,7 @@ async function initCalamaCity() {
       } else if (e.code === 'KeyR') {
         const c = missions.cycleContract();
         hud.setCashAndContractUI(missions.cash, c);
-        atmo.setWaypoint(c.x, c.z, 0xf5c242);
+        atmo.setWaypoint(c.x, c.z, 0xf5c242, elevationAt(c.x, c.z));
         hud.showToast(`Nuevo contrato: ${c.title}`, 2600);
       } else if (e.code === 'KeyG') {
         const npc = traffic.findNearestNpc(player.x, player.z, 7.0);
@@ -603,9 +611,9 @@ async function initCalamaCity() {
 
         const focus = getActiveFocus();
         focus.groundAt = elevationAt;
-        // Far contextual: precisión en la ciudad, alcance al rajo real al salir al norte
-        const desiredFar = focus.z < -5500 ? 32000 : baseFar;
-        if (camera.far !== desiredFar) {
+        // Far contextual continuo: precisión en la ciudad, alcance al rajo real al salir al norte
+        const desiredFar = contextualFarAt(baseFar, focus.z);
+        if (Math.abs(camera.far - desiredFar) > 0.5) {
           camera.far = desiredFar;
           camera.updateProjectionMatrix();
         }
@@ -625,7 +633,7 @@ async function initCalamaCity() {
           camera.rotation.z += quakeState.shakeRoll;
         }
 
-        atmo.update(dt, elapsedSec, focus.x, focus.z, clock, { scene, sunLight, hemiLight }, world, quakeState.dustBoost, currentWeather);
+        atmo.update(dt, elapsedSec, focus.x, focus.z, clock, { scene, sunLight, hemiLight, camera }, world, quakeState.dustBoost, currentWeather);
 
         audio.update(dt, {
           inVehicle: focus.inVehicle,
@@ -677,7 +685,7 @@ async function initCalamaCity() {
         const doneContract = missions.checkContractCompletion(focus.x, focus.z);
         if (doneContract) {
           hud.setCashAndContractUI(missions.cash, missions.activeContract);
-          atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242);
+          atmo.setWaypoint(missions.activeContract.x, missions.activeContract.z, 0xf5c242, elevationAt(missions.activeContract.x, missions.activeContract.z));
           hud.showToast(`¡Contrato completado! +$${doneContract.reward.toLocaleString('es-CL')} · Siguiente: ${missions.activeContract.title}`, 4000);
           audio.playCashChime();
           persistNow();

@@ -50,7 +50,22 @@ export const HALES = {
   rimY: Math.round(baseRiseAt(-9008)),
 };
 
+/**
+ * Plataforma de acceso a Ministro Hales al este del rajo (fuera del cráter):
+ * estacionamiento/garita sobre terreno firme, no dentro de la garita.
+ */
+export const HALES_ACCESS = {
+  x: HALES.cx + HALES.rx + 164,
+  z: HALES.cz,
+  spawnX: HALES.cx + HALES.rx + 164,
+  spawnZ: HALES.cz,
+};
+
 export const PITS = [CHUQUI, HALES];
+
+// Radio normalizado donde la plataforma de Hales empalma con la subida base
+// del desierto: 1.0 = borde del rajo, 1.45 = ~320-520 m hacia afuera.
+const HALES_SHELF_BLEND = 0.45;
 
 /**
  * Mirador Patio 7 en voladizo sobre el borde sur real del rajo: la plataforma
@@ -63,6 +78,8 @@ export const MIRADOR = {
   halfX: 90,
   halfZ: 30,
   deckY: CHUQUI.rimY + 1,
+  spawnX: CHUQUI.cx,
+  spawnZ: CHUQUI.cz + CHUQUI.rz + 14,
 };
 
 /** Radio elíptico normalizado (1 = borde del rajo). */
@@ -90,6 +107,14 @@ export const ROUTE24_POINTS = [
   [MIRADOR.x, MIRADOR.z + 16],
 ];
 
+/** Acceso vial desde la Ruta 24 (cerca de [620,-10900]) al estacionamiento de Hales. */
+export const HALES_ACCESS_ROAD = [
+  [620, -10900],
+  [2400, -11800],
+  [2320, -9040],
+  [HALES_ACCESS.x, HALES_ACCESS.z],
+];
+
 /** X de la ruta para una Z dada (interpolación lineal entre puntos de ruta). */
 export function routeXAt(z) {
   const pts = ROUTE24_POINTS;
@@ -114,9 +139,17 @@ export function routeXAt(z) {
 function northShellAt(x, z) {
   let y = baseRiseAt(z);
 
-  // Colinas alejadas del corredor vial y con transición suave lejos de los rajos:
-  // (antes había un escalón de hasta 50 m en r=1.35 que dejaba la garita de
-  // Hales hundida en un pozo).
+  // Ministro Hales está en una ladera donde baseRiseAt varía ~142..281 m a lo
+  // largo del borde. Sin aplanar su collado, el rajo (rimY fijo) quedaba hasta
+  // 68 m por debajo del terreno al sur y enterrado al norte. Una plataforma
+  // local a nivel del borde (r <= 1.0 exacto, empalme suave hasta r = 1.45)
+  // mantiene malla, apron y suelo jugable en la misma cota.
+  const rHales = pitRadius(HALES, x, z);
+  const shelf = 1 - smooth((rHales - 1) / HALES_SHELF_BLEND);
+  if (shelf > 0) y += (HALES.rimY - y) * shelf;
+
+  // Colinas alejadas del corredor vial y con transición suave lejos de los
+  // rajos (pitFade=0 en el borde exacto del rajo).
   const rPit = Math.min(...PITS.map((p) => pitRadius(p, x, z)));
   const pitFade = smooth((rPit - 1.25) / 0.9);
   if (pitFade > 0) {
@@ -206,5 +239,71 @@ export function buildNorthTerrain(THREE) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'TerrenoNorteRutaMinera';
+
+  // Cinturón exterior de horizonte: desde el borde de la malla detallada
+  // hasta ~42 km al norte/este/oeste, de modo que desde el mirador (camera.far
+  // 32 km) el terreno no termine en el aire mostrando el vacío.
+  const OUTER_X_MIN = -42000, OUTER_X_MAX = 42000, OUTER_Z_MIN = -62000;
+  const oPos = [], oCol = [], oUv = [], oIdx = [];
+  const addOuterGrid = (xs, zs) => {
+    const nx = xs.length, nz = zs.length;
+    const base = oPos.length / 3;
+    for (let j = 0; j < nz; j++) {
+      for (let i = 0; i < nx; i++) {
+        const x = xs[i], z = zs[j];
+        oPos.push(x, northShellAt(x, z) + 0.05, z);
+        const v = 0.92 + 0.08 * Math.sin(x * 0.004 + z * 0.003) * Math.sin(x * 0.0007 - z * 0.0013);
+        oCol.push(cBase.r * v, cBase.g * v, cBase.b * v);
+        oUv.push(x * 0.02, z * 0.02);
+      }
+    }
+    for (let j = 1; j < nz; j++) {
+      for (let i = 1; i < nx; i++) {
+        const a = base + (j - 1) * nx + (i - 1);
+        const b = a + 1;
+        const c = a + nx;
+        const d = c + 1;
+        oIdx.push(a, c, b, b, c, d);
+      }
+    }
+  };
+  const coarseZ = 16;
+  const zSide = [];
+  for (let k = 0; k < coarseZ; k++) {
+    zSide.push(OUTER_Z_MIN + ((zMin - OUTER_Z_MIN) * k) / coarseZ);
+  }
+  for (let j = 0; j <= NZ; j++) zSide.push(zMin + j * dz);
+  const coarseX = 12;
+  const xLeft = [];
+  for (let k = 0; k <= coarseX; k++) {
+    xLeft.push(k === coarseX ? xMin : OUTER_X_MIN + ((xMin - OUTER_X_MIN) * k) / coarseX);
+  }
+  const xRight = [];
+  for (let k = 0; k <= coarseX; k++) {
+    xRight.push(k === 0 ? xMax : xMax + ((OUTER_X_MAX - xMax) * k) / coarseX);
+  }
+  addOuterGrid(xLeft, zSide);
+  addOuterGrid(xRight, zSide);
+
+  const xNorth = [];
+  for (let i = 0; i <= NX; i++) xNorth.push(xMin + i * dx);
+  const zNorth = [];
+  const coarseNorthZ = 14;
+  for (let k = 0; k <= coarseNorthZ; k++) {
+    zNorth.push(k === coarseNorthZ ? zMin : OUTER_Z_MIN + ((zMin - OUTER_Z_MIN) * k) / coarseNorthZ);
+  }
+  addOuterGrid(xNorth, zNorth);
+
+  const outerGeo = new THREE.BufferGeometry();
+  outerGeo.setAttribute('position', new THREE.Float32BufferAttribute(oPos, 3));
+  outerGeo.setAttribute('color', new THREE.Float32BufferAttribute(oCol, 3));
+  outerGeo.setAttribute('uv', new THREE.Float32BufferAttribute(oUv, 2));
+  outerGeo.setIndex(oIdx);
+  outerGeo.computeVertexNormals();
+  outerGeo.computeBoundingSphere();
+  outerGeo.computeBoundingBox();
+  const outerMesh = new THREE.Mesh(outerGeo, mat);
+  outerMesh.name = 'TerrenoNorteHorizonte';
+  mesh.add(outerMesh);
   return mesh;
 }

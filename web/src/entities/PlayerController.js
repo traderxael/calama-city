@@ -304,8 +304,13 @@ export class PlayerController {
     this.mesh.position.set(this.x, this.y, this.z);
     this.mesh.rotation.y = this.yaw;
     if (this.shadowBlob) {
-      this.shadowBlob.position.y = -this.y + 0.03;
-      const sc = Math.max(0.55, 1 - this.y * 0.14);
+      // La sombra de contacto vive a ras del suelo real (ciudad 0, mina 209-600 m),
+      // no a y≈0: el root ya está en this.y, así que compensamos solo la altura
+      // del salto sobre el terreno.
+      const groundY = this.groundYAt(this.x, this.z);
+      const heightAboveGround = Math.max(0, this.y - groundY);
+      this.shadowBlob.position.y = groundY - this.y + 0.03;
+      const sc = Math.max(0.55, 1 - heightAboveGround * 0.14);
       this.shadowBlob.scale.set(sc, sc, 1);
     }
   }

@@ -6,7 +6,7 @@
  * - Renderizador vectorial Canvas 2D con índice espacial y degradación limpia offline
  */
 
-import { CHUQUI, HALES, ROUTE24_POINTS } from '../world/TerrainNorth.js';
+import { CHUQUI, HALES, ROUTE24_POINTS, HALES_ACCESS_ROAD } from '../world/TerrainNorth.js';
 
 export const ORIGIN_LAT = -22.4624;
 export const ORIGIN_LON = -68.9272;
@@ -57,13 +57,19 @@ export function tileToWorldTopLeft(tx, ty, zoom = 16, originLat = ORIGIN_LAT, or
 export function searchMap(mapData, query, limit = 16) {
   const q = normalizeText(query);
   if (!q) {
-    // Sin texto: devolver los principales hitos de Calama para acceso rápido
+    // Sin texto: priorizar zonas expandidas (minas, parque eólico, Topáter)
+    // y completar con los hitos urbanos para acceso rápido.
     const seen = new Set();
     const defaults = [];
-    for (const lm of mapData.landmarks || []) {
+    const landmarks = mapData.landmarks || [];
+    const ordered = [
+      ...landmarks.filter((lm) => lm.expanded),
+      ...landmarks.filter((lm) => !lm.expanded),
+    ];
+    for (const lm of ordered) {
       if (seen.has(lm.name)) continue;
       seen.add(lm.name);
-      defaults.push({ label: lm.name, kind: 'landmark', sub: 'Hito de Calama', x: lm.cx, z: lm.cz });
+      defaults.push({ label: lm.name, kind: 'landmark', sub: 'Hito de Calama', x: lm.spawnX ?? lm.cx, z: lm.spawnZ ?? lm.cz });
     }
     return defaults.slice(0, limit);
   }
@@ -71,14 +77,15 @@ export function searchMap(mapData, query, limit = 16) {
   const results = [];
   const seenLabels = new Set();
 
-  // 1. Hitos emblemáticos
+  // 1. Hitos emblemáticos: destino GPS en su acceso/spawn jugable (no en el
+  // centro del rajo), manteniendo el centro real para el trazado del mapa.
   for (const lm of mapData.landmarks || []) {
     const norm = normalizeText(lm.name);
     if (norm.includes(q) || normalizeText(lm.kind).includes(q)) {
       const key = `lm:${norm}`;
       if (!seenLabels.has(key)) {
         seenLabels.add(key);
-        results.push({ label: lm.name, kind: 'landmark', sub: 'Hito 3D', x: lm.cx, z: lm.cz });
+        results.push({ label: lm.name, kind: 'landmark', sub: 'Hito 3D', x: lm.spawnX ?? lm.cx, z: lm.spawnZ ?? lm.cz });
       }
     }
   }
@@ -591,12 +598,14 @@ export class MapGPSController {
     // Ruta Minera CH-24 real: borde urbano -> rodeo a Hales -> Mirador Chuqui
     ctx.strokeStyle = '#e0b354';
     ctx.lineWidth = Math.max(1.6, 16 / mpp);
-    ctx.beginPath();
-    for (let i = 0; i < ROUTE24_POINTS.length; i++) {
-      const [sx, sy] = toScreen(ROUTE24_POINTS[i][0], ROUTE24_POINTS[i][1]);
-      if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+    for (const poly of [ROUTE24_POINTS, HALES_ACCESS_ROAD]) {
+      ctx.beginPath();
+      for (let i = 0; i < poly.length; i++) {
+        const [sx, sy] = toScreen(poly[i][0], poly[i][1]);
+        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
     // Ruta GPS activa
     if (this.route && this.route.length >= 2) {
